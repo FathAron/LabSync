@@ -1,10 +1,23 @@
 export type UserRole = 'assistant' | 'student';
 
+export type AssistantSubRole = 'aslab' | 'asprak';
+
 export type SessionStatus = 'PENDING' | 'ACTIVE' | 'CLOSED';
 
 export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export type AIInferenceStatus = 'SUCCESS' | 'FAILED' | 'UNAVAILABLE';
+
+export type AttendancePunctualityStatus = 'ON_TIME' | 'LATE' | 'EXCUSED';
+
+export type FineInvoiceStatus =
+  | 'UNPAID'
+  | 'PENDING'
+  | 'PAID'
+  | 'FAILED'
+  | 'WAIVED';
+
+export type PaymentStatus = 'pending' | 'success' | 'failed';
 
 export interface UserProfile {
   uid: string;
@@ -16,7 +29,10 @@ export interface UserProfile {
   classCode?: string; // kode kelas utama terstandar (mis. 'C')
   className: string; // wajib untuk student (mis. 'IF-26-A' atau 'Kelas C'), '' untuk assistant
   class: string; // alias kompatibilitas Sprint 1 untuk className
-  assistantRole?: string; // mis. 'Koordinator Asisten' | 'Asisten Laboratorium'
+  assistantRole?: AssistantSubRole | string; // 'aslab' | 'asprak' (Sprint 4)
+  assignedLabIds?: string[];
+  managedCourseCodes?: string[];
+  assignedClasses?: string[]; // daftar kelas yang dipegang Asprak (mis. ['A', 'C'])
   avatar: string; // 2 huruf inisial, mis. 'AS'
   createdAt: string; // ISO 8601 UTC string
   updatedAt: string; // ISO 8601 UTC string
@@ -38,9 +54,17 @@ export interface LabClass {
 export interface Laboratory {
   id: string;
   name: string;
+  courseCode?: string;
+  courseName?: string;
+  locationName?: string;
   latitude: number;
   longitude: number;
   radiusMeters: number;
+  gracePeriodMinutes?: number; // default misal 15
+  fineAmount?: number; // nominal tetap IDR jika dikonfigurasi per lab/global
+  aslabId?: string;
+  assistantIds?: string[]; // daftar uid Asprak yang ditugaskan
+  studentIds?: string[]; // daftar uid Praktikan yang ditempatkan
   description?: string;
   createdAt: string;
   updatedAt: string;
@@ -48,9 +72,17 @@ export interface Laboratory {
 
 export interface CreateLaboratoryInput {
   name: string;
+  courseCode?: string;
+  courseName?: string;
+  locationName?: string;
   latitude: number;
   longitude: number;
   radiusMeters: number;
+  gracePeriodMinutes?: number;
+  fineAmount?: number;
+  aslabId?: string;
+  assistantIds?: string[];
+  studentIds?: string[];
   description?: string;
 }
 
@@ -91,6 +123,8 @@ export interface Session {
   openedAt: string | null; // 'HH:mm WIB' atau null
   closedAt: string | null; // 'HH:mm WIB' atau null
   notes: string;
+  gracePeriodMinutes?: number;
+  fineAmount?: number;
   createdAt: string;
   updatedAt: string;
   lastActivityAt?: string | null; // ISO UTC string untuk pengurutan aktivitas terbaru
@@ -105,7 +139,10 @@ export interface AttendanceRecord {
   className: string;
   timestamp: string; // ISO 8601 UTC string
   attendedAt: string; // 'HH:mm WIB'
-  status: 'Hadir';
+  status: 'Hadir' | 'EXCUSED';
+  attendanceStatus?: AttendancePunctualityStatus;
+  lateMinutes?: number;
+  fineInvoiceId?: string | null;
   notes: string;
   laboratoryId?: string;
   distanceMeters?: number;
@@ -160,6 +197,7 @@ export type ApiErrorCode =
   | 'VALIDATION_ERROR'
   | 'NOT_FOUND'
   | 'ALREADY_EXISTS'
+  | 'CONFLICT'
   | 'SESSION_NOT_ACTIVE'
   | 'NETWORK_ERROR'
   | 'AI_UNAVAILABLE'
@@ -191,6 +229,8 @@ export interface CreateSessionInput {
   room: string;
   laboratoryId?: string;
   totalStudents: number;
+  gracePeriodMinutes?: number;
+  fineAmount?: number;
   notes?: string;
 }
 
@@ -259,4 +299,64 @@ export interface UseLaboratoriesResult {
     laboratoryId: string
   ) => Promise<ApiResponse<void>>;
 }
+
+export interface FineInvoice {
+  id: string; // wajib `${sessionId}_${studentId}`
+  sessionId: string;
+  sessionTitle: string;
+  courseCode: string;
+  courseName: string;
+  laboratoryId: string;
+  laboratoryName: string;
+  studentId: string;
+  studentNim: string;
+  studentName: string;
+  className: string;
+  attendanceId: string;
+  attendanceTimestamp: string; // ISO UTC
+  sessionStartAt: string; // ISO UTC hasil konversi Asia/Jakarta
+  gracePeriodMinutes: number;
+  lateMinutes: number;
+  amount: number; // nominal tetap IDR (> 0)
+  status: FineInvoiceStatus;
+  latestOrderId?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentTransaction {
+  orderId: string;
+  invoiceId: string;
+  studentId: string;
+  sessionId: string;
+  amount: number;
+  provider: 'midtrans_sandbox';
+  snapToken?: string;
+  redirectUrl?: string;
+  paymentType?: string | null;
+  midtransTransactionId?: string | null;
+  midtransStatus?: string; // settlement, pending, expire, cancel, deny, failure
+  status: PaymentStatus;
+  paidAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCheckoutTransactionResult {
+  orderId: string;
+  snapToken: string;
+  redirectUrl: string;
+}
+
+export interface UseFinesResult {
+  invoices: FineInvoice[]; // untuk student: miliknya sendiri; untuk aslab: seluruh/terfilter lab
+  transactions: PaymentTransaction[];
+  loading: boolean;
+  createCheckoutTransaction: (
+    invoiceId: string
+  ) => Promise<ApiResponse<CreateCheckoutTransactionResult>>;
+  syncTransactionStatus: (orderId: string) => Promise<ApiResponse<PaymentTransaction>>;
+}
+
 

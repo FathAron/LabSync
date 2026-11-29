@@ -36,6 +36,18 @@ service cloud.firestore {
         currentUserDoc().data.role == 'assistant';
     }
 
+    function isAslab() {
+      return isAssistant() &&
+        currentUserDoc().data.assistantRole == 'aslab';
+    }
+
+    function isAsprak() {
+      return isAssistant() && (
+        !('assistantRole' in currentUserDoc().data) ||
+        currentUserDoc().data.assistantRole != 'aslab'
+      );
+    }
+
     function isStudent() {
       return hasCurrentUserDoc() &&
         currentUserDoc().data.role == 'student';
@@ -83,6 +95,7 @@ service cloud.firestore {
           && request.resource.data.id == resource.data.id
           && request.resource.data.email == resource.data.email
           && request.resource.data.role == resource.data.role
+          && request.resource.data.get('assistantRole', '') == resource.data.get('assistantRole', '')
         ) || (
           isAssistant()
           && resource.data.role == 'student'
@@ -159,7 +172,7 @@ service cloud.firestore {
     // =========================
     match /laboratories/{laboratoryId} {
       allow read: if signedIn();
-      allow create, update, delete: if isAssistant();
+      allow create, update, delete: if isAslab();
     }
 
     // =========================
@@ -239,6 +252,34 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update: if isAssistant();
       allow delete: if false;
+    }
+
+    // =========================
+    // FINE INVOICES (SRS-05)
+    // Client tidak boleh create/update/delete; hanya Backend Admin SDK
+    // =========================
+    match /fineInvoices/{invoiceId} {
+      allow read: if isAssistant() || (
+        signedIn() && (
+          resource == null ||
+          resource.data.studentId == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    // =========================
+    // PAYMENT TRANSACTIONS (SRS-06)
+    // Client & Asprak tidak boleh menulis atau melihat transaksi orang lain
+    // =========================
+    match /paymentTransactions/{orderId} {
+      allow read: if isAslab() || (
+        signedIn() && (
+          resource == null ||
+          resource.data.studentId == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
     }
 
     // =========================
