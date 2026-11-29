@@ -28,7 +28,7 @@ import {
   registerPushTokenForCurrentUser,
   disablePushTokenForCurrentUser,
 } from '../services/notificationService';
-import type { ApiResponse, UserProfile, UserRole } from '../types/models';
+import type { ApiResponse, AssistantSubRole, UserProfile, UserRole } from '../types/models';
 import { formatContextualError, type OperationContext } from '../utils/contextualError';
 
 export type ToastTone = FeedbackType | 'warning' | 'danger';
@@ -48,6 +48,9 @@ export interface RecordAttendanceResult {
 export interface AppContextValue {
   currentUser: UserProfile | null;
   currentRole: UserRole | null;
+  assistantRole: AssistantSubRole | null;
+  isAslab: boolean;
+  isAsprak: boolean;
   authLoading: boolean;
   syncError: string | null;
   setSyncError: (message: string | null) => void;
@@ -386,6 +389,14 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     [attendanceList]
   );
   const currentRole: UserRole | null = currentUser?.role ?? null;
+  const assistantRole: AssistantSubRole | null =
+    currentUser?.role === 'assistant'
+      ? String(currentUser.assistantRole || '').trim().toLowerCase() === 'aslab'
+        ? 'aslab'
+        : 'asprak'
+      : null;
+  const isAslab = currentRole === 'assistant' && assistantRole === 'aslab';
+  const isAsprak = currentRole === 'assistant' && assistantRole === 'asprak';
   const currentAssistant: UserProfile | null =
     currentUser?.role === 'assistant' ? currentUser : null;
   const currentStudent: UserProfile | null =
@@ -394,6 +405,9 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     () => ({
       currentUser,
       currentRole,
+      assistantRole,
+      isAslab,
+      isAsprak,
       authLoading,
       syncError,
       setSyncError,
@@ -418,6 +432,9 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     [
       currentUser,
       currentRole,
+      assistantRole,
+      isAslab,
+      isAsprak,
       authLoading,
       syncError,
       currentAssistant,

@@ -26,6 +26,7 @@ import { validateSessionScheduleRealtime } from '../utils/dateUtils';
 import type {
   ApiErrorCode,
   ApiResponse,
+  AttendancePunctualityStatus,
   AttendanceRecord,
   CreateClassInput,
   CreateSessionInput,
@@ -280,6 +281,14 @@ const normalizeSession = (
         ? raw.closedAt
         : null,
     notes: asString(raw.notes),
+    ...(typeof raw.gracePeriodMinutes === 'number' &&
+    Number.isFinite(raw.gracePeriodMinutes)
+      ? { gracePeriodMinutes: raw.gracePeriodMinutes }
+      : {}),
+    ...(typeof raw.fineAmount === 'number' &&
+    Number.isFinite(raw.fineAmount)
+      ? { fineAmount: raw.fineAmount }
+      : {}),
     createdAt: asString(raw.createdAt),
     updatedAt: asString(raw.updatedAt),
     lastActivityAt:
@@ -301,8 +310,32 @@ const normalizeAttendance = (
   className: asString(raw.className),
   timestamp: asString(raw.timestamp),
   attendedAt: asString(raw.attendedAt),
-  status: 'Hadir',
+  status: raw.status === 'EXCUSED' ? 'EXCUSED' : 'Hadir',
+  ...(raw.attendanceStatus === 'ON_TIME' ||
+  raw.attendanceStatus === 'LATE' ||
+  raw.attendanceStatus === 'EXCUSED'
+    ? { attendanceStatus: raw.attendanceStatus }
+    : {}),
+  ...(typeof raw.lateMinutes === 'number' && Number.isFinite(raw.lateMinutes)
+    ? { lateMinutes: raw.lateMinutes }
+    : {}),
+  ...(typeof raw.fineInvoiceId === 'string'
+    ? { fineInvoiceId: raw.fineInvoiceId }
+    : {}),
   notes: asString(raw.notes),
+  ...(typeof raw.laboratoryId === 'string'
+    ? { laboratoryId: raw.laboratoryId }
+    : {}),
+  ...(typeof raw.distanceMeters === 'number'
+    ? { distanceMeters: raw.distanceMeters }
+    : {}),
+  ...(typeof raw.locationAccuracyMeters === 'number' ||
+  raw.locationAccuracyMeters === null
+    ? { locationAccuracyMeters: raw.locationAccuracyMeters }
+    : {}),
+  ...(typeof raw.locationValidatedAt === 'string'
+    ? { locationValidatedAt: raw.locationValidatedAt }
+    : {}),
 });
 
 // ==========================================
@@ -1292,6 +1325,110 @@ export const closeSession = async (
   }
 };
 
+const DEFAULT_GRACE_PERIOD_MINUTES = 15;
+
+/**
+ * Mengonversi tanggal (YYYY-MM-DD) dan jam mulai (HH:mm) zona Asia/Jakarta (+07:00)
+ * menjadi epoch milidetik UTC.
+ */
+export const parseJakartaSessionStartMs = (
+  dateStr: string,
+  startTimeStr: string
+): number | null => {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  const timeMatch = /^(\d{1,2}):(\d{2})/.exec(startTimeStr.trim());
+  if (!dateMatch || !timeMatch) return null;
+
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  const hour = Number(timeMatch[1]);
+  const minute = Number(timeMatch[2]);
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null;
+  }
+
+  // Asia/Jakarta adalah UTC+7 tanpa daylight saving time
+  const utcMs = Date.UTC(year, month - 1, day, hour - 7, minute, 0, 0);
+  return Number.isFinite(utcMs) ? utcMs : null;
+};
+
+export const evaluateAttendancePunctuality = (params: {
+  sessionDate: string;
+  sessionStartTime: string;
+  gracePeriodMinutes?: number;
+  attendanceTimestampIso: string;
+  hasApprovedLeave?: boolean;
+}): {
+  attendanceStatus: AttendancePunctualityStatus;
+  lateMinutes: number;
+  sessionStartAt: string | null;
+  toleranceDeadlineMs: number | null;
+} => {
+  if (params.hasApprovedLeave) {
+    return {
+      attendanceStatus: 'EXCUSED',
+      lateMinutes: 0,
+      sessionStartAt: null,
+      toleranceDeadlineMs: null,
+    };
+  }
+
+  const grace =
+    typeof params.gracePeriodMinutes === 'number' &&
+    Number.isFinite(params.gracePeriodMinutes) &&
+    params.gracePeriodMinutes >= 0
+      ? params.gracePeriodMinutes
+      : DEFAULT_GRACE_PERIOD_MINUTES;
+
+  const sessionStartMs = parseJakartaSessionStartMs(
+    params.sessionDate,
+    params.sessionStartTime
+  );
+  const attendedMs = Date.parse(params.attendanceTimestampIso);
+
+  if (sessionStartMs === null || Number.isNaN(attendedMs)) {
+    return {
+      attendanceStatus: 'ON_TIME',
+      lateMinutes: 0,
+      sessionStartAt: null,
+      toleranceDeadlineMs: null,
+    };
+  }
+
+  const toleranceDeadlineMs = sessionStartMs + grace * 60_000;
+  if (attendedMs <= toleranceDeadlineMs) {
+    return {
+      attendanceStatus: 'ON_TIME',
+      lateMinutes: 0,
+      sessionStartAt: new Date(sessionStartMs).toISOString(),
+      toleranceDeadlineMs,
+    };
+  }
+
+  const lateMinutes = Math.max(
+    1,
+    Math.ceil((attendedMs - toleranceDeadlineMs) / 60_000)
+  );
+
+  return {
+    attendanceStatus: 'LATE',
+    lateMinutes,
+    sessionStartAt: new Date(sessionStartMs).toISOString(),
+    toleranceDeadlineMs,
+  };
+};
+
 // ==========================================
 // STUDENT ATTENDANCE
 // ==========================================
@@ -1469,6 +1606,23 @@ export const recordAttendance = async (
     const timestamp = nowIso();
     const attendedAt = nowWib();
 
+    // Cek apakah praktikan memiliki izin APPROVED pada sesi ini
+    const approvedLeaveSnap = await getDocs(
+      query(
+        collection(db, 'leaveRequests'),
+        where('sessionId', '==', sessionId),
+        where('studentId', '==', student.uid),
+        where('status', '==', 'APPROVED')
+      )
+    );
+
+    if (!approvedLeaveSnap.empty) {
+      return makeError(
+        'Izin Anda pada sesi ini sudah disetujui (EXCUSED), sehingga Anda tidak perlu melakukan presensi dan dibebaskan dari denda.',
+        'FORBIDDEN'
+      );
+    }
+
     const newRecord = await runTransaction(
       db,
       async (transaction): Promise<AttendanceRecord> => {
@@ -1576,6 +1730,23 @@ export const recordAttendance = async (
           );
         }
 
+        const resolvedGracePeriod =
+          typeof session.gracePeriodMinutes === 'number' &&
+          Number.isFinite(session.gracePeriodMinutes)
+            ? session.gracePeriodMinutes
+            : typeof rawLab.gracePeriodMinutes === 'number' &&
+              Number.isFinite(rawLab.gracePeriodMinutes)
+            ? rawLab.gracePeriodMinutes
+            : DEFAULT_GRACE_PERIOD_MINUTES;
+
+        const punctuality = evaluateAttendancePunctuality({
+          sessionDate: session.date,
+          sessionStartTime: session.startTime,
+          gracePeriodMinutes: resolvedGracePeriod,
+          attendanceTimestampIso: timestamp,
+          hasApprovedLeave: false,
+        });
+
         const record: AttendanceRecord & {
           laboratoryId: string;
           distanceMeters: number;
@@ -1591,6 +1762,8 @@ export const recordAttendance = async (
           timestamp,
           attendedAt,
           status: 'Hadir',
+          attendanceStatus: punctuality.attendanceStatus,
+          lateMinutes: punctuality.lateMinutes,
           notes: notes.trim().slice(0, 30),
           laboratoryId,
           distanceMeters,
