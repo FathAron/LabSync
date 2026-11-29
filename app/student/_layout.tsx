@@ -7,14 +7,14 @@ import { colors } from '../../src/styles/theme';
 import { useApp } from '../../src/context/AppContext';
 import { useStudentModule } from '../../src/features/student/useStudentModule';
 import { useLeave } from '../../src/hooks/useLeave';
-import { useFinesPlaceholder } from '../../src/features/student/paymentPlaceholder';
+import { useFines } from '../../src/hooks/useFines';
 
 const StudentLayout = () => {
   const insets = useSafeAreaInsets();
   const { currentStudent } = useApp();
   const { mySessions, myRecords, isAttended } = useStudentModule();
   const { pendingCount } = useLeave();
-  const { invoices } = useFinesPlaceholder(currentStudent);
+  const { invoices } = useFines(currentStudent);
 
   const unpaidFinesCount = invoices.filter(
     (inv) =>

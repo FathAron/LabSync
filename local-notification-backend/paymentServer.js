@@ -180,7 +180,12 @@ const applyTransactionUpdateIdempotent = async ({
 
     tx.update(txRef, txPatch);
 
-    if (invoiceRef && invoiceSnap?.exists && currentInvoice?.status !== 'WAIVED') {
+    if (
+      invoiceRef &&
+      invoiceSnap?.exists &&
+      currentInvoice?.status !== 'WAIVED' &&
+      (!currentInvoice?.latestOrderId || currentInvoice.latestOrderId === orderId)
+    ) {
       tx.update(invoiceRef, {
         status: invoiceStatus,
         ...(paidAt ? { paidAt } : {}),

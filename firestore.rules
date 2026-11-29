@@ -79,10 +79,7 @@ service cloud.firestore {
           request.resource.data.role == 'student' ||
           (
             request.resource.data.role == 'assistant' &&
-            (
-              request.resource.data.assistantRole == 'asprak' ||
-              isAllowedAssistantEmail()
-            )
+            isAllowedAssistantEmail()
           )
         );
 
@@ -98,6 +95,7 @@ service cloud.firestore {
           && request.resource.data.id == resource.data.id
           && request.resource.data.email == resource.data.email
           && request.resource.data.role == resource.data.role
+          && request.resource.data.get('assistantRole', '') == resource.data.get('assistantRole', '')
         ) || (
           isAssistant()
           && resource.data.role == 'student'

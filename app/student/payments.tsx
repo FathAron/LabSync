@@ -1,26 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../src/context/AppContext';
+import { MidtransCheckoutModal } from '../../src/features/payment';
 import PaymentHistoryList, {
   type PaymentFilterTab,
 } from '../../src/features/student/components/PaymentHistoryList';
 import StudentEmptyState from '../../src/features/student/components/StudentEmptyState';
-import {
-  formatIDR,
-  useFinesPlaceholder,
-  type FineInvoice,
-} from '../../src/features/student/paymentPlaceholder';
-import { triggerPlaceholderPaymentNotification } from '../../src/services/notificationService';
+import { useFines } from '../../src/hooks/useFines';
 import {
   CONTENT_MAX_WIDTH,
   colors,
@@ -28,29 +22,25 @@ import {
   spacing,
   theme,
 } from '../../src/styles/theme';
+import type { FineInvoice } from '../../src/types/models';
+
+const formatIDR = (amount: number): string =>
+  `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
 
 const PaymentsScreen = () => {
   const { currentStudent, showToast } = useApp();
 
-  // PLACEHOLDER: Ganti ke `useFines()` dari `src/hooks/useFines.ts` saat modul Midtrans (Naufal) siap.
   const {
-    isPlaceholder,
     invoices,
     transactions,
     loading,
     createCheckoutTransaction,
     syncTransactionStatus,
-    simulateWebhookResult,
-    resetPlaceholderData,
-  } = useFinesPlaceholder(currentStudent);
+  } = useFines(currentStudent);
 
   const [activeFilter, setActiveFilter] = useState<PaymentFilterTab>('all');
-  const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
-  const [pendingCheckout, setPendingCheckout] = useState<{
-    invoice: FineInvoice;
-    orderId: string;
-    redirectUrl: string;
-  } | null>(null);
+  const [checkoutInvoice, setCheckoutInvoice] = useState<FineInvoice | null>(null);
+  const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
 
   const summary = useMemo(() => {
     const unpaidInvoices = invoices.filter(
@@ -77,69 +67,22 @@ const PaymentsScreen = () => {
     };
   }, [invoices]);
 
-  const handlePayInvoice = async (invoice: FineInvoice) => {
-    if (busyInvoiceId) return;
-    setBusyInvoiceId(invoice.id);
-
-    try {
-      const res = await createCheckoutTransaction(invoice.id);
-      if (!res.ok || !res.data) {
-        showToast(res.message, 'error');
-        return;
-      }
-
-      setPendingCheckout({
-        invoice,
-        orderId: res.data.orderId,
-        redirectUrl: res.data.redirectUrl,
-      });
-    } finally {
-      setBusyInvoiceId(null);
-    }
+  const handlePayInvoice = (invoice: FineInvoice) => {
+    setCheckoutInvoice(invoice);
   };
 
   const handleSyncTransaction = async (orderId: string) => {
-    const res = await syncTransactionStatus(orderId);
-    if (res.ok && res.data) {
-      if (res.data.status === 'pending' && isPlaceholder) {
-        const linkedInvoice = invoices.find((inv) => inv.id === res.data?.invoiceId);
-        if (linkedInvoice) {
-          setPendingCheckout({
-            invoice: linkedInvoice,
-            orderId: res.data.orderId,
-            redirectUrl:
-              res.data.redirectUrl ??
-              'https://app.sandbox.midtrans.com/snap/v2/vtweb/placeholder',
-          });
-          return;
-        }
+    if (syncingOrderId) return;
+    setSyncingOrderId(orderId);
+    try {
+      const res = await syncTransactionStatus(orderId);
+      if (res.ok && res.data) {
+        showToast(res.message, 'info');
+      } else {
+        showToast(res.message, 'error');
       }
-      showToast(res.message, 'info');
-    } else {
-      showToast(res.message, 'error');
-    }
-  };
-
-  const handleSimulateOutcome = async (outcome: 'success' | 'failed') => {
-    if (!pendingCheckout) return;
-
-    const { orderId, invoice } = pendingCheckout;
-    const res = await simulateWebhookResult(orderId, outcome);
-    setPendingCheckout(null);
-
-    if (res.ok) {
-      showToast(res.message, outcome === 'success' ? 'success' : 'warning');
-      await triggerPlaceholderPaymentNotification(
-        outcome === 'success' ? 'PAYMENT_SUCCESS' : 'PAYMENT_FAILED',
-        {
-          invoiceId: invoice.id,
-          orderId,
-          amount: invoice.amount,
-          sessionTitle: invoice.sessionTitle,
-        }
-      );
-    } else {
-      showToast(res.message, 'error');
+    } finally {
+      setSyncingOrderId(null);
     }
   };
 
@@ -192,52 +135,6 @@ const PaymentsScreen = () => {
           </View>
         </View>
 
-        {/* PLACEHOLDER INTEGRATION BANNER */}
-        {isPlaceholder ? (
-          <View style={styles.placeholderBanner}>
-            <View style={styles.placeholderHeader}>
-              <Ionicons name="construct-outline" size={16} color={colors.butterCreamDark} />
-              <Text style={styles.placeholderTitle}>
-                Mode Placeholder Pembayaran & Notifikasi
-              </Text>
-            </View>
-            <Text style={styles.placeholderBody}>
-              Data tagihan & riwayat disimpan secara persisten di perangkat sambil menunggu
-              integrasi backend Midtrans Sandbox. Anda dapat menekan &ldquo;Bayar Sekarang&rdquo;
-              untuk menguji alur checkout & notifikasi.
-            </Text>
-
-            <View style={styles.placeholderActions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={async () => {
-                  const res = await triggerPlaceholderPaymentNotification('FINE_CREATED', {
-                    amount: 10000,
-                    sessionTitle: 'Modul 4 - Struktur Data Tree',
-                  });
-                  showToast(res.message, res.ok ? 'info' : 'error');
-                }}
-                style={styles.placeholderBtn}
-              >
-                <Ionicons name="notifications-outline" size={14} color={colors.mochaDark} />
-                <Text style={styles.placeholderBtnText}>Tes Notif Tagihan</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={async () => {
-                  await resetPlaceholderData();
-                  showToast('Data placeholder pembayaran direset.', 'info');
-                }}
-                style={styles.placeholderBtn}
-              >
-                <Ionicons name="refresh-outline" size={14} color={colors.mochaDark} />
-                <Text style={styles.placeholderBtnText}>Reset Demo</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
-
         {/* FILTER TABS */}
         <View style={styles.filterRow}>
           {(
@@ -268,7 +165,7 @@ const PaymentsScreen = () => {
             activeFilter={activeFilter}
             invoices={invoices}
             transactions={transactions}
-            busyInvoiceId={busyInvoiceId}
+            busyInvoiceId={checkoutInvoice?.id ?? null}
             onPayInvoice={handlePayInvoice}
             onSyncTransaction={handleSyncTransaction}
           />
@@ -281,66 +178,22 @@ const PaymentsScreen = () => {
         )}
       </ScrollView>
 
-      {/* PLACEHOLDER MIDTRANS CHECKOUT MODAL */}
-      <Modal
-        visible={pendingCheckout !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPendingCheckout(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setPendingCheckout(null)}
-          />
-          {pendingCheckout ? (
-            <View style={styles.modalCard}>
-              <View style={styles.modalIcon}>
-                <Ionicons name="card-outline" size={26} color={colors.primaryDark} />
-              </View>
-              <Text style={styles.modalTitle}>Placeholder Checkout Midtrans</Text>
-              <Text style={styles.modalSubtitle}>
-                {pendingCheckout.invoice.sessionTitle} ·{' '}
-                {formatIDR(pendingCheckout.invoice.amount)}
-              </Text>
-              <Text style={styles.modalOrderText}>Order ID: {pendingCheckout.orderId}</Text>
-              <Text style={styles.modalBody}>
-                Backend Midtrans Sandbox belum terhubung. Pilih hasil simulasi webhook
-                untuk memverifikasi pembaruan riwayat & notifikasi:
-              </Text>
-
-              <View style={styles.modalActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => handleSimulateOutcome('success')}
-                  style={[styles.modalBtn, styles.modalBtnSuccess]}
-                >
-                  <Text style={styles.modalBtnSuccessText}>Simulasikan Berhasil (Lunas)</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => handleSimulateOutcome('failed')}
-                  style={[styles.modalBtn, styles.modalBtnDanger]}
-                >
-                  <Text style={styles.modalBtnDangerText}>Simulasikan Gagal</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setPendingCheckout(null);
-                    showToast('Transaksi disimpan dengan status PENDING.', 'info');
-                  }}
-                  style={[styles.modalBtn, styles.modalBtnNeutral]}
-                >
-                  <Text style={styles.modalBtnNeutralText}>Biarkan Pending</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+      <MidtransCheckoutModal
+        visible={checkoutInvoice !== null}
+        invoice={checkoutInvoice}
+        onClose={() => setCheckoutInvoice(null)}
+        createCheckoutTransaction={createCheckoutTransaction}
+        syncTransactionStatus={syncTransactionStatus}
+        onPaymentResult={(transaction) => {
+          if (transaction.status === 'success') {
+            showToast('Pembayaran denda berhasil terkonfirmasi.', 'success');
+          } else if (transaction.status === 'failed') {
+            showToast('Pembayaran belum berhasil. Silakan coba kembali.', 'warning');
+          } else {
+            showToast('Transaksi masih menunggu pembayaran (pending).', 'info');
+          }
+        }}
+      />
     </View>
   );
 };

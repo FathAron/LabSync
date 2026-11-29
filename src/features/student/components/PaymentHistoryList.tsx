@@ -3,13 +3,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { colors, radius, spacing, theme } from '../../../styles/theme';
-import {
-  formatIDR,
-  type FineInvoice,
-  type FineInvoiceStatus,
-  type PaymentStatus,
-  type PaymentTransaction,
-} from '../paymentPlaceholder';
+import type {
+  FineInvoice,
+  FineInvoiceStatus,
+  PaymentStatus,
+  PaymentTransaction,
+} from '../../../types/models';
+
+const formatIDR = (amount: number): string =>
+  `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
 
 export type PaymentFilterTab = 'all' | 'invoices' | 'transactions';
 
