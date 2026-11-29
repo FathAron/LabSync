@@ -32,6 +32,7 @@ export interface UserProfile {
   assistantRole?: AssistantSubRole | string; // 'aslab' | 'asprak' (Sprint 4)
   assignedLabIds?: string[];
   managedCourseCodes?: string[];
+  assignedClasses?: string[]; // daftar kelas yang dipegang Asprak (mis. ['A', 'C'])
   avatar: string; // 2 huruf inisial, mis. 'AS'
   createdAt: string; // ISO 8601 UTC string
   updatedAt: string; // ISO 8601 UTC string
