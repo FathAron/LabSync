@@ -6,7 +6,14 @@ const {
   getApps,
   initializeApp,
 } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+
+const {
+  processAttendanceForFine,
+  handleApprovedLeaveExemption,
+} = require('./lateDetectionEngine');
+const { createPaymentHttpServer } = require('./paymentServer');
 
 const {
   normalize,
@@ -28,6 +35,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const STALE_SENDING_LOCK_MS = 5 * 60 * 1000;
 
 let db;
+let adminAuth;
 
 const errorMessage = (error) =>
   error instanceof Error ? error.message : String(error);
@@ -147,6 +155,7 @@ const initializeFirebase = () => {
         });
 
   db = getFirestore(app);
+  adminAuth = getAuth(app);
   return { projectId, authType };
 };
 
@@ -766,6 +775,18 @@ const watchLeaveRequests = () => {
               console.error('[LEAVE REVIEWED]', errorMessage(error));
             });
           }
+
+          if (
+            normalize(currentLeave.status) === 'APPROVED' &&
+            normalize(previousLeave?.status) !== 'APPROVED'
+          ) {
+            void handleApprovedLeaveExemption({
+              db,
+              leaveData: currentLeave,
+            }).catch((error) => {
+              console.error('[LEAVE EXEMPTION]', errorMessage(error));
+            });
+          }
         }
       },
       (error) => {
@@ -787,31 +808,189 @@ const watchLeaveRequests = () => {
   return { unsubscribe, ready };
 };
 
+const handleFineCreated = async (invoiceId, invoice) => {
+  if (!invoice || String(invoice.status || '').toUpperCase() !== 'UNPAID') {
+    return;
+  }
+
+  const sessionTitle =
+    invoice.sessionTitle || invoice.courseName || 'Praktikum';
+  const amountText = Number(invoice.amount || 0).toLocaleString('id-ID');
+
+  await dispatchNotification({
+    eventId: `fine-created-${invoiceId}`,
+    eventType: 'FINE_CREATED',
+    sourceId: invoiceId,
+    resolveRecipients: () => getTokensForStudent(invoice.studentId),
+    notification: {
+      title: 'Tagihan Denda Keterlambatan',
+      body: `Presensi ${sessionTitle} terlambat ${
+        invoice.lateMinutes || 1
+      } menit. Tagihan denda Rp ${amountText} telah diterbitkan.`,
+      data: {
+        type: 'FINE_CREATED',
+        invoiceId,
+        sessionId: invoice.sessionId,
+        url: '/student/payments',
+      },
+    },
+  });
+};
+
+const watchAttendance = () => {
+  let initialized = false;
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+
+  const setupListener = () => {
+    return db.collection('attendance').onSnapshot(
+      (snapshot) => {
+        if (!initialized) {
+          initialized = true;
+          console.log(
+            `[ATTENDANCE LISTENER] Initial snapshot loaded: ${snapshot.size} document(s).`
+          );
+          resolveReady();
+          return;
+        }
+
+        for (const change of snapshot.docChanges()) {
+          if (change.type !== 'added') continue;
+          const attendanceId = change.doc.id;
+          const attendanceData = change.doc.data();
+
+          void processAttendanceForFine({
+            db,
+            attendanceId,
+            attendanceData,
+          })
+            .then((result) => {
+              if (result?.action === 'FINE_CREATED') {
+                console.log(
+                  `[LATE ENGINE] Created fine invoice ${result.invoiceId} (late ${result.invoice?.lateMinutes}m).`
+                );
+              }
+            })
+            .catch((error) => {
+              console.error('[LATE ENGINE]', errorMessage(error));
+            });
+        }
+      },
+      (error) => {
+        console.error('[ATTENDANCE LISTENER] Firestore listener error:', errorMessage(error));
+        if (!initialized) {
+          initialized = true;
+          resolveReady();
+        }
+        setTimeout(() => {
+          setupListener();
+        }, 5000);
+      }
+    );
+  };
+
+  const unsubscribe = setupListener();
+  return { unsubscribe, ready };
+};
+
+const watchFineInvoices = () => {
+  let initialized = false;
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+
+  const setupListener = () => {
+    return db.collection('fineInvoices').onSnapshot(
+      (snapshot) => {
+        if (!initialized) {
+          initialized = true;
+          console.log(
+            `[FINE LISTENER] Initial snapshot loaded: ${snapshot.size} document(s).`
+          );
+          resolveReady();
+          return;
+        }
+
+        for (const change of snapshot.docChanges()) {
+          if (change.type !== 'added') continue;
+          const invoiceId = change.doc.id;
+          const invoice = change.doc.data();
+          void handleFineCreated(invoiceId, invoice).catch((error) => {
+            console.error('[FINE CREATED]', errorMessage(error));
+          });
+        }
+      },
+      (error) => {
+        console.error('[FINE LISTENER] Firestore listener error:', errorMessage(error));
+        if (!initialized) {
+          initialized = true;
+          resolveReady();
+        }
+        setTimeout(() => {
+          setupListener();
+        }, 5000);
+      }
+    );
+  };
+
+  const unsubscribe = setupListener();
+  return { unsubscribe, ready };
+};
+
 const start = async () => {
   const { projectId, authType } = initializeFirebase();
 
   console.log('====================================');
-  console.log(' LABSYNC NOTIFICATION BACKEND');
+  console.log(' LABSYNC NOTIFICATION & PAYMENT BACKEND');
   console.log(` Project: ${projectId}`);
-  console.log(' Provider: Expo Push Service');
+  console.log(' Provider: Expo Push Service + Midtrans Sandbox');
   if (authType) {
     console.log(` Auth: ${authType}`);
   }
   console.log('====================================');
 
-  const watchers = [watchSessions(), watchLeaveRequests()];
+  const watchers = [
+    watchSessions(),
+    watchLeaveRequests(),
+    watchAttendance(),
+    watchFineInvoices(),
+  ];
   await Promise.all(watchers.map((watcher) => watcher.ready));
 
-  console.log('[READY] Backend is listening for notification events.');
+  let paymentServer = null;
+  if (process.env.ENABLE_PAYMENT_SERVER !== 'false') {
+    const port = Number(process.env.PAYMENT_PORT || process.env.PORT || 4000);
+    paymentServer = createPaymentHttpServer({
+      db,
+      auth: adminAuth,
+      dispatchNotification,
+      getTokensForStudent,
+    });
+    await new Promise((resolve) => {
+      paymentServer.listen(port, () => {
+        console.log(`[PAYMENT SERVER] Listening on http://localhost:${port}`);
+        resolve();
+      });
+    });
+  }
+
+  console.log('[READY] Backend is listening for notification & payment events.');
   console.log('[INFO] Existing sessions and leave requests will not be resent.');
 
   let shuttingDown = false;
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log('\n[STOP] Closing Firestore listeners...');
+    console.log('\n[STOP] Closing Firestore listeners & HTTP server...');
     watchers.forEach((watcher) => watcher.unsubscribe());
-    process.exit(0);
+    if (paymentServer) {
+      paymentServer.close(() => process.exit(0));
+    } else {
+      process.exit(0);
+    }
   };
 
   process.on('SIGINT', shutdown);
@@ -835,6 +1014,9 @@ module.exports = {
   handleSessionOpened,
   handleSessionScheduleChanged,
   handleLeaveReviewed,
+  handleFineCreated,
   watchSessions,
   watchLeaveRequests,
+  watchAttendance,
+  watchFineInvoices,
 };

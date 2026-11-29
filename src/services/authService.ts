@@ -5,7 +5,13 @@ import {
   signOut,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import type { ApiErrorCode, ApiResponse, UserProfile, UserRole } from '../types/models';
+import type {
+  ApiErrorCode,
+  ApiResponse,
+  AssistantSubRole,
+  UserProfile,
+  UserRole,
+} from '../types/models';
 import { auth, db, isFirebaseConfigured } from './firebaseConfig';
 import { normalizeMainClass } from '../utils/classUtils';
 
@@ -92,6 +98,16 @@ const mapFirebaseError = (error: unknown, fallbackMessage: string): { message: s
   }
 };
 
+const resolveAssistantSubRole = (rawRole: unknown): AssistantSubRole => {
+  const normalized = typeof rawRole === 'string' ? rawRole.trim().toLowerCase() : '';
+  return normalized === 'aslab' ? 'aslab' : 'asprak';
+};
+
+const normalizeStringArray = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+};
+
 const normalizeUserProfile = (uid: string, raw: Record<string, unknown>): UserProfile => {
   const role: UserRole = raw.role === 'assistant' ? 'assistant' : 'student';
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Pengguna LabSync';
@@ -108,6 +124,8 @@ const normalizeUserProfile = (uid: string, raw: Record<string, unknown>): UserPr
       ? normalizeMainClass(className)
       : '';
   const nowIso = new Date().toISOString();
+  const assignedLabIds = normalizeStringArray(raw.assignedLabIds);
+  const managedCourseCodes = normalizeStringArray(raw.managedCourseCodes);
 
   return {
     uid,
@@ -119,12 +137,9 @@ const normalizeUserProfile = (uid: string, raw: Record<string, unknown>): UserPr
     classCode,
     className,
     class: className,
-    assistantRole:
-      typeof raw.assistantRole === 'string' && raw.assistantRole.trim()
-        ? raw.assistantRole.trim()
-        : role === 'assistant'
-        ? 'Asisten Laboratorium'
-        : undefined,
+    assistantRole: role === 'assistant' ? resolveAssistantSubRole(raw.assistantRole) : undefined,
+    ...(assignedLabIds ? { assignedLabIds } : {}),
+    ...(managedCourseCodes ? { managedCourseCodes } : {}),
     avatar: typeof raw.avatar === 'string' && raw.avatar.trim() ? raw.avatar : getInitials(name),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : nowIso,
@@ -203,7 +218,7 @@ export const registerUser = async (payload: RegisterPayload): Promise<ApiRespons
     };
 
     if (role === 'assistant') {
-      profileData.assistantRole = 'Asisten Laboratorium';
+      profileData.assistantRole = 'asprak';
     }
 
     await setDoc(doc(db, 'users', uid), profileData);
