@@ -100,6 +100,11 @@ service cloud.firestore {
           isAssistant()
           && resource.data.role == 'student'
           && request.resource.data.role == resource.data.role
+        ) || (
+          isAslab()
+          && resource.data.role == 'assistant'
+          && resource.data.get('assistantRole', 'asprak') != 'aslab'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assignedLabIds', 'updatedAt'])
         )
       );
 

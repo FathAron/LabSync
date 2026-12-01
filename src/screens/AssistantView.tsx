@@ -35,13 +35,16 @@ import EmptyState from '../components/EmptyState';
 import { usePracticum } from '../hooks/usePracticum';
 import { useLaboratories } from '../hooks/useLaboratories';
 import { useLeave } from '../hooks/useLeave';
+import { useFines } from '../hooks/useFines';
 
 import SessionControlModal from '../features/assistant/components/SessionControlModal';
 import AttendanceSummaryModal from '../features/assistant/components/AttendanceSummaryModal';
 import SessionFormModal from '../features/assistant/components/SessionFormModal';
 import ClassManagementModal from '../features/assistant/components/ClassManagementModal';
 import LaboratoryManagementModal from '../features/assistant/components/LaboratoryManagementModal';
+import BulkInsertModal from '../features/assistant/components/BulkInsertModal';
 
+import { AslabDashboardSection } from '../features/aslab/components/AslabDashboardSection';
 import AssistantLeaveSection from '../features/leave/components/AssistantLeaveSection';
 import LaboratoryMapsView from '../features/maps/components/LaboratoryMapsView';
 
@@ -50,7 +53,7 @@ type ConfirmAction = {
   session: Session;
 } | null;
 
-type AssistantTab = 'practicum' | 'leave' | 'maps';
+type AssistantTab = 'dashboard' | 'practicum' | 'leave' | 'maps';
 
 export const AssistantView = () => {
   const { currentUser, showToast, syncError } = useApp();
@@ -75,12 +78,26 @@ export const AssistantView = () => {
 
   const {
     laboratories,
+    loading: labsLoading,
     createLaboratory,
     updateLaboratory,
     deleteLaboratory,
+    asprakUsers,
+    asprakLoading,
+    assignAssistantToLaboratory,
+    removeAssistantFromLaboratory,
+    moveAssistantBetweenLaboratories,
+    assignStudentToLaboratory,
+    removeStudentFromLaboratory,
+    moveStudentBetweenLaboratories,
   } = useLaboratories();
 
   const { leaveRequests } = useLeave();
+  const {
+    invoices,
+    transactions,
+    loading: finesLoading,
+  } = useFines();
 
   const [activeTab, setActiveTab] = useState<AssistantTab>('practicum');
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
@@ -90,6 +107,7 @@ export const AssistantView = () => {
   const [editingSession, setEditingSession] = useState<Session | null>(null);
   const [classManagementVisible, setClassManagementVisible] = useState(false);
   const [labManagementVisible, setLabManagementVisible] = useState(false);
+  const [bulkInsertVisible, setBulkInsertVisible] = useState(false);
 
   const assistantSubRole = currentUser?.assistantRole?.trim().toLowerCase();
   const isAslab = assistantSubRole === 'aslab';
@@ -307,20 +325,42 @@ export const AssistantView = () => {
         </Pressable>
 
         {isAslab ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setLabManagementVisible(true)}
-            style={({ pressed }) => [
-              styles.managementButton,
-              pressed && styles.btnPressed,
-            ]}
-          >
-            <Ionicons name="location-outline" size={17} color={colors.text} />
-            <Text style={styles.managementButtonText}>Kelola Lab</Text>
-            <View style={styles.buttonCount}>
-              <Text style={styles.buttonCountText}>{laboratories.length}</Text>
-            </View>
-          </Pressable>
+          <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLabManagementVisible(true)}
+              style={({ pressed }) => [
+                styles.managementButton,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Ionicons name="location-outline" size={17} color={colors.text} />
+              <Text style={styles.managementButtonText}>Kelola Lab</Text>
+              <View style={styles.buttonCount}>
+                <Text style={styles.buttonCountText}>
+                  {laboratories.length}
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setBulkInsertVisible(true)}
+              style={({ pressed }) => [
+                styles.managementButton,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Ionicons
+                name="cloud-upload-outline"
+                size={17}
+                color={colors.text}
+              />
+              <Text style={styles.managementButtonText}>
+                Bulk Insert CSV
+              </Text>
+            </Pressable>
+          </>
         ) : null}
 
         <Pressable
@@ -565,6 +605,31 @@ export const AssistantView = () => {
     <View style={styles.container}>
       {/* TABS */}
       <View style={styles.tabContainer}>
+        {isAslab ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setActiveTab('dashboard')}
+            style={[
+              styles.tabButton,
+              activeTab === 'dashboard' && styles.tabButtonActive,
+            ]}
+          >
+            <Ionicons
+              name="stats-chart-outline"
+              size={17}
+              color={activeTab === 'dashboard' ? colors.text : colors.textMuted}
+            />
+            <Text
+              style={[
+                styles.tabText,
+                activeTab === 'dashboard' && styles.tabTextActive,
+              ]}
+            >
+              Dashboard
+            </Text>
+          </Pressable>
+        ) : null}
+
         <Pressable
           accessibilityRole="button"
           onPress={() => setActiveTab('practicum')}
@@ -635,8 +700,21 @@ export const AssistantView = () => {
         </Pressable>
       </View>
 
-      {/* PRACTICUM TAB */}
-      {activeTab === 'practicum' ? (
+      {/* TAB CONTENT */}
+      {activeTab === 'dashboard' && isAslab ? (
+        <View style={styles.content}>
+          <AslabDashboardSection
+            laboratories={laboratories}
+            sessions={sessions}
+            students={students}
+            asprakUsers={asprakUsers}
+            attendanceList={attendanceList}
+            invoices={invoices}
+            transactions={transactions}
+            loading={dataLoading || labsLoading || finesLoading}
+          />
+        </View>
+      ) : activeTab === 'practicum' ? (
         <View style={styles.content}>
           {dataLoading ? (
             <View style={styles.loadingContainer}>
@@ -744,6 +822,28 @@ export const AssistantView = () => {
           onCreateLaboratory={createLaboratory}
           onUpdateLaboratory={updateLaboratory}
           onDeleteLaboratory={deleteLaboratory}
+          asprakUsers={asprakUsers}
+          asprakLoading={asprakLoading}
+          onAssignAssistantToLaboratory={assignAssistantToLaboratory}
+          onRemoveAssistantFromLaboratory={removeAssistantFromLaboratory}
+          onMoveAssistantBetweenLaboratories={moveAssistantBetweenLaboratories}
+          students={students}
+          onAssignStudentToLaboratory={assignStudentToLaboratory}
+          onRemoveStudentFromLaboratory={removeStudentFromLaboratory}
+          onMoveStudentBetweenLaboratories={moveStudentBetweenLaboratories}
+        />
+      ) : null}
+      {/* BULK INSERT MODAL (Hanya untuk Aslab) */}
+      {isAslab ? (
+        <BulkInsertModal
+          visible={bulkInsertVisible}
+          laboratories={laboratories}
+          students={students}
+          asprakUsers={asprakUsers}
+          onClose={() => setBulkInsertVisible(false)}
+          onCreateLaboratory={createLaboratory}
+          onAssignStudentToLaboratory={assignStudentToLaboratory}
+          onAssignAssistantToLaboratory={assignAssistantToLaboratory}
         />
       ) : null}
     </View>
