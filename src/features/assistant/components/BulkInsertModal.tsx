@@ -16,6 +16,16 @@ import { File } from 'expo-file-system';
 
 import AppModal from '../../../components/AppModal';
 import { colors, radius, spacing } from '../../../styles/theme';
+import {
+  CSV_HEADERS,
+  createCsvTemplate,
+  normalizeCsvHeader,
+  parseCsvRecords,
+  validateBulkImportRow,
+  type ImportKind,
+  type ReviewRow,
+  type ValidationResult,
+} from '../../aslab/utils/csvBulkUtils';
 
 import type {
   ApiResponse,
@@ -23,22 +33,6 @@ import type {
   Laboratory,
   UserProfile,
 } from '../../../types/models';
-
-type ImportKind = 'laboratory' | 'student' | 'asprak';
-
-interface ReviewRow {
-  id: string;
-  values: Record<string, string>;
-  accepted: boolean;
-  denied: boolean;
-  saved: boolean;
-  saveError?: string;
-}
-
-interface ValidationResult {
-  errors: string[];
-  matchedUser: UserProfile | null;
-}
 
 interface Props {
   visible: boolean;
@@ -63,22 +57,6 @@ interface Props {
   ) => Promise<ApiResponse<void>>;
 }
 
-const CSV_HEADERS: Record<ImportKind, string[]> = {
-  laboratory: [
-    'name',
-    'courseCode',
-    'courseName',
-    'locationName',
-    'latitude',
-    'longitude',
-    'radiusMeters',
-    'gracePeriodMinutes',
-    'description',
-  ],
-  student: ['nim', 'email', 'uid'],
-  asprak: ['nim', 'email', 'uid'],
-};
-
 const FIELD_LABELS: Record<string, string> = {
   name: 'Nama Laboratorium',
   courseCode: 'Kode Mata Kuliah',
@@ -88,120 +66,11 @@ const FIELD_LABELS: Record<string, string> = {
   longitude: 'Longitude',
   radiusMeters: 'Radius (meter)',
   gracePeriodMinutes: 'Grace Period (menit)',
+  fineAmount: 'Nominal Denda (Rp, opsional)',
   description: 'Deskripsi',
   nim: 'NIM',
   email: 'Email',
   uid: 'UID (opsional)',
-};
-
-const normalizeHeader = (header: string): string => {
-  const value = header
-    .replace(/^\uFEFF/, '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_-]/g, '');
-
-  const aliases: Record<string, string> = {
-    name: 'name',
-    nama: 'name',
-    namalab: 'name',
-    namalaboratorium: 'name',
-
-    coursecode: 'courseCode',
-    kodematakuliah: 'courseCode',
-    kodematkul: 'courseCode',
-
-    coursename: 'courseName',
-    namamatakuliah: 'courseName',
-    matakuliah: 'courseName',
-
-    locationname: 'locationName',
-    lokasi: 'locationName',
-
-    latitude: 'latitude',
-    lat: 'latitude',
-
-    longitude: 'longitude',
-    long: 'longitude',
-    lng: 'longitude',
-
-    radiusmeters: 'radiusMeters',
-    radius: 'radiusMeters',
-
-    graceperiodminutes: 'gracePeriodMinutes',
-    graceperiod: 'gracePeriodMinutes',
-
-    description: 'description',
-    deskripsi: 'description',
-
-    nim: 'nim',
-    nimmahasiswa: 'nim',
-
-    email: 'email',
-    uid: 'uid',
-  };
-
-  return aliases[value] ?? value;
-};
-
-// Parser CSV yang menangani koma di dalam tanda kutip,
-// escaped quote, CRLF, dan baris baru di dalam field.
-const parseCsvRecords = (input: string): string[][] => {
-  const records: string[][] = [];
-  let currentRecord: string[] = [];
-  let currentField = '';
-  let insideQuotes = false;
-
-  const text = input.replace(/^\uFEFF/, '');
-
-  for (let i = 0; i < text.length; i++) {
-    const character = text[i];
-
-    if (character === '"') {
-      if (insideQuotes && text[i + 1] === '"') {
-        currentField += '"';
-        i++;
-      } else {
-        insideQuotes = !insideQuotes;
-      }
-      continue;
-    }
-
-    if (character === ',' && !insideQuotes) {
-      currentRecord.push(currentField.trim());
-      currentField = '';
-      continue;
-    }
-
-    if (
-      (character === '\n' || character === '\r') &&
-      !insideQuotes
-    ) {
-      if (character === '\r' && text[i + 1] === '\n') {
-        i++;
-      }
-
-      currentRecord.push(currentField.trim());
-
-      if (currentRecord.some((value) => value.length > 0)) {
-        records.push(currentRecord);
-      }
-
-      currentRecord = [];
-      currentField = '';
-      continue;
-    }
-
-    currentField += character;
-  }
-
-  currentRecord.push(currentField.trim());
-
-  if (currentRecord.some((value) => value.length > 0)) {
-    records.push(currentRecord);
-  }
-
-  return records;
 };
 
 const readCsvContent = async (
@@ -232,10 +101,6 @@ const getModeTitle = (kind: ImportKind): string => {
 
 const getTemplateName = (kind: ImportKind): string => {
   return `template_${kind}_labsync.csv`;
-};
-
-const createCsvTemplate = (kind: ImportKind): string => {
-  return CSV_HEADERS[kind].join(',');
 };
 
 const BulkInsertModal = ({
@@ -288,134 +153,15 @@ const BulkInsertModal = ({
     setError('');
   };
 
-  const getRowValidation = (row: ReviewRow): ValidationResult => {
-    const errors: string[] = [];
-
-    if (kind === 'laboratory') {
-      const name = row.values.name?.trim() ?? '';
-      const latitude = row.values.latitude?.trim() ?? '';
-      const longitude = row.values.longitude?.trim() ?? '';
-
-      if (!name) {
-        errors.push('Nama laboratorium wajib diisi.');
-      }
-
-      if (!latitude) {
-        errors.push('Latitude wajib diisi.');
-      } else if (
-        !Number.isFinite(Number(latitude)) ||
-        Number(latitude) < -90 ||
-        Number(latitude) > 90
-      ) {
-        errors.push('Latitude harus berupa angka antara -90 dan 90.');
-      }
-
-      if (!longitude) {
-        errors.push('Longitude wajib diisi.');
-      } else if (
-        !Number.isFinite(Number(longitude)) ||
-        Number(longitude) < -180 ||
-        Number(longitude) > 180
-      ) {
-        errors.push('Longitude harus berupa angka antara -180 dan 180.');
-      }
-
-      const radius = row.values.radiusMeters?.trim();
-
-      if (
-        radius &&
-        (!Number.isFinite(Number(radius)) || Number(radius) <= 0)
-      ) {
-        errors.push('Radius harus lebih besar dari 0.');
-      }
-
-      const gracePeriod = row.values.gracePeriodMinutes?.trim();
-
-      if (
-        gracePeriod &&
-        (!Number.isFinite(Number(gracePeriod)) ||
-          Number(gracePeriod) < 0)
-      ) {
-        errors.push('Grace period tidak boleh negatif.');
-      }
-
-      return { errors, matchedUser: null };
-    }
-
-    if (!selectedLab) {
-      errors.push('Pilih laboratorium tujuan terlebih dahulu.');
-      return { errors, matchedUser: null };
-    }
-
-    const nim = row.values.nim?.trim() ?? '';
-    const email = row.values.email?.trim().toLowerCase() ?? '';
-    const uid = row.values.uid?.trim() ?? '';
-
-    if (!nim && !email && !uid) {
-      errors.push('Isi minimal salah satu: NIM, email, atau UID.');
-      return { errors, matchedUser: null };
-    }
-
-    const matches = userPool.filter((user) => {
-      const nimMatches = !nim || user.nim?.trim() === nim;
-      const emailMatches =
-        !email || user.email?.trim().toLowerCase() === email;
-      const uidMatches = !uid || user.uid === uid;
-
-      return nimMatches && emailMatches && uidMatches;
+  const getRowValidation = (row: ReviewRow): ValidationResult =>
+    validateBulkImportRow({
+      row,
+      kind,
+      selectedLab,
+      laboratories,
+      userPool,
+      allRows: rows,
     });
-
-    if (matches.length === 0) {
-      errors.push(
-        `Akun ${kind === 'student' ? 'mahasiswa' : 'Asprak'} tidak ditemukan. Periksa NIM, email, atau UID.`
-      );
-
-      return { errors, matchedUser: null };
-    }
-
-    if (matches.length > 1) {
-      errors.push('Data cocok dengan lebih dari satu akun.');
-      return { errors, matchedUser: null };
-    }
-
-    const matchedUser = matches[0];
-
-    if (kind === 'student') {
-      if (matchedUser.role !== 'student') {
-        errors.push('Akun tersebut bukan akun mahasiswa.');
-      }
-
-      if ((selectedLab.studentIds ?? []).includes(matchedUser.uid)) {
-        errors.push('Mahasiswa tersebut sudah berada di laboratorium ini.');
-      }
-
-      const existingLab = laboratories.find(
-        (lab) =>
-          lab.id !== selectedLab.id &&
-          lab.courseCode === selectedLab.courseCode &&
-          (lab.studentIds ?? []).includes(matchedUser.uid)
-      );
-
-      if (existingLab) {
-        errors.push(
-          `Mahasiswa sudah ditempatkan di laboratorium ${existingLab.name} untuk mata kuliah yang sama.`
-        );
-      }
-    } else {
-      if (
-        matchedUser.role !== 'assistant' ||
-        matchedUser.assistantRole?.toLowerCase().trim() !== 'asprak'
-      ) {
-        errors.push('Akun tersebut bukan akun Asprak yang valid.');
-      }
-
-      if ((selectedLab.assistantIds ?? []).includes(matchedUser.uid)) {
-        errors.push('Asprak tersebut sudah ditugaskan di laboratorium ini.');
-      }
-    }
-
-    return { errors, matchedUser };
-  };
 
   const handleDownloadTemplate = async () => {
     setError('');
@@ -488,7 +234,7 @@ const BulkInsertModal = ({
         return;
       }
 
-      const headers = records[0].map(normalizeHeader);
+      const headers = records[0].map(normalizeCsvHeader);
 
       const recognizedHeaders = headers.filter((header) =>
         fields.includes(header)
@@ -678,12 +424,15 @@ const BulkInsertModal = ({
               latitude: Number(row.values.latitude),
               longitude: Number(row.values.longitude),
               radiusMeters: row.values.radiusMeters.trim()
-                ? Number(row.values.radiusMeters)
+                ? Math.round(Number(row.values.radiusMeters))
                 : 50,
               gracePeriodMinutes:
                 row.values.gracePeriodMinutes.trim()
                   ? Number(row.values.gracePeriodMinutes)
                   : 15,
+              ...(row.values.fineAmount?.trim()
+                ? { fineAmount: Math.round(Number(row.values.fineAmount)) }
+                : {}),
               description:
                 row.values.description.trim() || undefined,
             };

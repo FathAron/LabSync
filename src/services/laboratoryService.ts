@@ -256,6 +256,9 @@ export const validateLaboratoryInput = (
 
 const nowIso = (): string => new Date().toISOString();
 
+const isLabOwnerOrLegacy = (lab: Laboratory, assistantUid: string): boolean =>
+  !lab.aslabId || lab.aslabId === assistantUid;
+
 // ==========================================
 // REAL-TIME LISTENER
 // ==========================================
@@ -362,6 +365,9 @@ export const createLaboratory = async (
       longitude: Number(input.longitude),
       radiusMeters: Math.round(Number(input.radiusMeters)),
       gracePeriodMinutes: input.gracePeriodMinutes ?? 15,
+      ...(input.fineAmount !== undefined
+        ? { fineAmount: Math.round(Number(input.fineAmount)) }
+        : {}),
       aslabId: assistant.uid,
       assistantIds: [],
       studentIds: [],
@@ -394,6 +400,17 @@ export const createLaboratory = async (
     ) {
       return makeError(
         'Grace period harus berupa bilangan bulat minimal 0 menit.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (
+      input.fineAmount !== undefined &&
+      (!Number.isFinite(Number(input.fineAmount)) ||
+        Number(input.fineAmount) <= 0)
+    ) {
+      return makeError(
+        'Nominal denda harus berupa angka lebih besar dari 0.',
         'VALIDATION_ERROR'
       );
     }
@@ -469,10 +486,26 @@ export const updateLaboratory = async (
       snap.id
     );
 
-    if (current.aslabId !== assistant.uid) {
+    if (!isLabOwnerOrLegacy(current, assistant.uid)) {
       return makeError(
         'Anda hanya dapat mengubah laboratorium milik Anda.',
         'FORBIDDEN'
+      );
+    }
+
+    const nextFineAmount =
+      patch.fineAmount !== undefined
+        ? patch.fineAmount
+        : current.fineAmount;
+
+    if (
+      patch.fineAmount !== undefined &&
+      (!Number.isFinite(Number(patch.fineAmount)) ||
+        Number(patch.fineAmount) <= 0)
+    ) {
+      return makeError(
+        'Nominal denda harus berupa angka lebih besar dari 0.',
+        'VALIDATION_ERROR'
       );
     }
 
@@ -503,6 +536,9 @@ export const updateLaboratory = async (
         patch.gracePeriodMinutes ??
         current.gracePeriodMinutes ??
         15,
+      ...(nextFineAmount !== undefined
+        ? { fineAmount: Math.round(Number(nextFineAmount)) }
+        : {}),
       description:
         patch.description !== undefined
           ? patch.description.trim()
@@ -568,10 +604,14 @@ export const updateLaboratory = async (
       courseCode: nextInput.courseCode,
       courseName: nextInput.courseName,
       locationName: nextInput.locationName,
+      aslabId: current.aslabId || assistant.uid,
       latitude: nextInput.latitude,
       longitude: nextInput.longitude,
       radiusMeters: nextInput.radiusMeters,
       gracePeriodMinutes: nextInput.gracePeriodMinutes,
+      ...(nextInput.fineAmount !== undefined
+        ? { fineAmount: nextInput.fineAmount }
+        : {}),
       description: nextInput.description ?? '',
       updatedAt: nowIso(),
     });
@@ -610,7 +650,7 @@ export const deleteLaboratory = async (
       snap.id
     );
 
-    if (current.aslabId !== assistant.uid) {
+    if (!isLabOwnerOrLegacy(current, assistant.uid)) {
       return makeError(
         'Anda hanya dapat menghapus laboratorium milik Anda.',
         'FORBIDDEN'
@@ -699,7 +739,7 @@ export const assignStudentToLaboratory = async (
       labSnap.id
     );
 
-    if (laboratory.aslabId !== assistant.uid) {
+    if (!isLabOwnerOrLegacy(laboratory, assistant.uid)) {
       return makeError(
         'Anda bukan penanggung jawab laboratorium ini.',
         'FORBIDDEN'
@@ -815,7 +855,7 @@ export const removeStudentFromLaboratory = async (
       labSnap.id
     );
 
-    if (laboratory.aslabId !== aslab.uid) {
+    if (!isLabOwnerOrLegacy(laboratory, aslab.uid)) {
       return makeError(
         'Anda bukan penanggung jawab laboratorium ini.',
         'FORBIDDEN'
@@ -924,8 +964,8 @@ export const moveStudentBetweenLaboratories = async (
     );
 
     if (
-      sourceLab.aslabId !== aslab.uid ||
-      destinationLab.aslabId !== aslab.uid
+      !isLabOwnerOrLegacy(sourceLab, aslab.uid) ||
+      !isLabOwnerOrLegacy(destinationLab, aslab.uid)
     ) {
       return makeError(
         'Kedua laboratorium harus menjadi tanggung jawab Anda.',
@@ -1038,7 +1078,7 @@ export const assignAssistantToLaboratory = async (
       labSnap.id
     );
 
-    if (laboratory.aslabId !== aslab.uid) {
+    if (!isLabOwnerOrLegacy(laboratory, aslab.uid)) {
       return makeError(
         'Anda bukan penanggung jawab laboratorium ini.',
         'FORBIDDEN'
@@ -1158,7 +1198,7 @@ export const removeAssistantFromLaboratory = async (
       labSnap.id
     );
 
-    if (laboratory.aslabId !== aslab.uid) {
+    if (!isLabOwnerOrLegacy(laboratory, aslab.uid)) {
       return makeError(
         'Anda bukan penanggung jawab laboratorium ini.',
         'FORBIDDEN'
@@ -1300,8 +1340,8 @@ export const moveAssistantBetweenLaboratories = async (
     );
 
     if (
-      sourceLab.aslabId !== aslab.uid ||
-      destinationLab.aslabId !== aslab.uid
+      !isLabOwnerOrLegacy(sourceLab, aslab.uid) ||
+      !isLabOwnerOrLegacy(destinationLab, aslab.uid)
     ) {
       return makeError(
         'Kedua laboratorium harus menjadi tanggung jawab Anda.',

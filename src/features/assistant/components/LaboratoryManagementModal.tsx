@@ -151,6 +151,7 @@ const LaboratoryManagementModal = ({
   const [longitude, setLongitude] = useState('');
   const [radiusMeters, setRadiusMeters] = useState('50');
   const [gracePeriodMinutes, setGracePeriodMinutes] = useState('15');
+  const [fineAmount, setFineAmount] = useState('');
   const [description, setDescription] = useState('');
 
   const [busy, setBusy] = useState(false);
@@ -172,6 +173,7 @@ const LaboratoryManagementModal = ({
     setCourseName('');
     setLocationName('');
     setGracePeriodMinutes('15');
+    setFineAmount('');
     setLatitude('');
     setLongitude('');
     setRadiusMeters('50');
@@ -194,6 +196,7 @@ const LaboratoryManagementModal = ({
     setCourseName('');
     setLocationName('');
     setGracePeriodMinutes('15');
+    setFineAmount('');
     setLatitude('');
     setLongitude('');
     setRadiusMeters('50');
@@ -216,6 +219,7 @@ const LaboratoryManagementModal = ({
     setGracePeriodMinutes(
       String(lab.gracePeriodMinutes ?? 15)
     );
+    setFineAmount(lab.fineAmount !== undefined ? String(lab.fineAmount) : '');
     setDescription(lab.description ?? '');
     setError('');
     setSuccess('');
@@ -256,9 +260,22 @@ const LaboratoryManagementModal = ({
     const parsedLat = Number(latitude.replace(',', '.'));
     const parsedLng = Number(longitude.replace(',', '.'));
     const parsedRadius = Number(radiusMeters);
+    const parsedGracePeriod = Number(gracePeriodMinutes);
+    const trimmedFineAmount = fineAmount.trim();
+    const parsedFineAmount = trimmedFineAmount ? Number(trimmedFineAmount) : undefined;
 
     if (!name.trim()) {
       setError('Nama laboratorium wajib diisi.');
+      return;
+    }
+
+    if (!courseCode.trim() || !courseName.trim()) {
+      setError('Kode dan nama mata kuliah wajib diisi.');
+      return;
+    }
+
+    if (!locationName.trim()) {
+      setError('Lokasi laboratorium wajib diisi.');
       return;
     }
 
@@ -292,40 +309,39 @@ const LaboratoryManagementModal = ({
       return;
     }
 
+    if (
+      !Number.isInteger(parsedGracePeriod) ||
+      parsedGracePeriod < 0
+    ) {
+      setError('Grace period harus berupa bilangan bulat minimal 0 menit.');
+      return;
+    }
+
+    if (
+      parsedFineAmount !== undefined &&
+      (!Number.isFinite(parsedFineAmount) || parsedFineAmount <= 0)
+    ) {
+      setError('Nominal denda harus berupa angka lebih besar dari 0.');
+      return;
+    }
+
     setBusy(true);
 
     try {
-      const parsedGracePeriod = Number(gracePeriodMinutes);
-
-        if (!courseCode.trim() || !courseName.trim()) {
-          setError('Kode dan nama mata kuliah wajib diisi.');
-          return;
-        }
-
-        if (!locationName.trim()) {
-          setError('Lokasi laboratorium wajib diisi.');
-          return;
-        }
-
-        if (
-          !Number.isInteger(parsedGracePeriod) ||
-          parsedGracePeriod < 0
-        ) {
-          setError('Grace period harus berupa bilangan bulat minimal 0 menit.');
-          return;
-        }
-
-        const payload: CreateLaboratoryInput = {
-          name: name.trim(),
-          courseCode: courseCode.trim(),
-          courseName: courseName.trim(),
-          locationName: locationName.trim(),
-          latitude: parsedLat,
-          longitude: parsedLng,
-          radiusMeters: Math.round(parsedRadius),
-          gracePeriodMinutes: parsedGracePeriod,
-          description: description.trim(),
-        };
+      const payload: CreateLaboratoryInput = {
+        name: name.trim(),
+        courseCode: courseCode.trim(),
+        courseName: courseName.trim(),
+        locationName: locationName.trim(),
+        latitude: parsedLat,
+        longitude: parsedLng,
+        radiusMeters: Math.round(parsedRadius),
+        gracePeriodMinutes: parsedGracePeriod,
+        ...(parsedFineAmount !== undefined
+          ? { fineAmount: Math.round(parsedFineAmount) }
+          : {}),
+        description: description.trim(),
+      };
 
       const result = selectedLab
         ? await onUpdateLaboratory(selectedLab.id, payload)
@@ -512,6 +528,14 @@ const LaboratoryManagementModal = ({
           />
 
           <Field
+            label="Nominal Denda Keterlambatan (Rp, opsional)"
+            value={fineAmount}
+            onChangeText={setFineAmount}
+            placeholder="10000"
+            keyboardType="numeric"
+          />
+
+          <Field
             label="Keterangan Lokasi (opsional)"
             value={description}
             onChangeText={setDescription}
@@ -623,8 +647,18 @@ const LaboratoryManagementModal = ({
             assignedStudentIds.includes(student.uid)
           );
 
+          const sameCourseStudentIds = new Set(
+            laboratories
+              .filter(
+                (other) =>
+                  other.id === lab.id ||
+                  (Boolean(lab.courseCode) && other.courseCode === lab.courseCode)
+              )
+              .flatMap((other) => other.studentIds ?? [])
+          );
+
           const availableStudents = students.filter(
-            (student) => !assignedStudentIds.includes(student.uid)
+            (student) => !sameCourseStudentIds.has(student.uid)
           );
 
           const availableStudentMoveLabs =
@@ -632,8 +666,11 @@ const LaboratoryManagementModal = ({
               ? laboratories.filter(
                   (destinationLab) =>
                     destinationLab.id !== lab.id &&
+                    Boolean(lab.courseCode) &&
                     destinationLab.courseCode === lab.courseCode &&
-                    destinationLab.aslabId === lab.aslabId &&
+                    (!destinationLab.aslabId ||
+                      !lab.aslabId ||
+                      destinationLab.aslabId === lab.aslabId) &&
                     !(destinationLab.studentIds ?? []).includes(
                       studentMoveSelection.studentUid
                     )
@@ -1130,7 +1167,9 @@ const LaboratoryManagementModal = ({
                         candidate.id !== lab.id &&
                         Boolean(lab.courseCode) &&
                         candidate.courseCode === lab.courseCode &&
-                        candidate.aslabId === lab.aslabId &&
+                        (!candidate.aslabId ||
+                          !lab.aslabId ||
+                          candidate.aslabId === lab.aslabId) &&
                         !(candidate.assistantIds ?? []).includes(
                           moveSelection.assistantUid
                         )
@@ -1141,7 +1180,9 @@ const LaboratoryManagementModal = ({
                             candidate.id !== lab.id &&
                             Boolean(lab.courseCode) &&
                             candidate.courseCode === lab.courseCode &&
-                            candidate.aslabId === lab.aslabId &&
+                            (!candidate.aslabId ||
+                              !lab.aslabId ||
+                              candidate.aslabId === lab.aslabId) &&
                             !(candidate.assistantIds ?? []).includes(
                               moveSelection.assistantUid
                             )

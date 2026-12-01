@@ -123,7 +123,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
       {/* FILTER PERIODE (WIB) */}
       <View style={styles.filterCard}>
         <View style={styles.filterHeader}>
-          <View>
+          <View style={styles.filterTitleWrap}>
             <Text style={styles.filterTitle}>Dashboard Keberlangsungan Lab</Text>
             <Text style={styles.filterSubtitle}>
               Periode {dashboard.periodRange.label}: {dashboard.periodRange.rangeText}
@@ -480,6 +480,10 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: spacing.sm,
     marginBottom: spacing.sm,
+  },
+  filterTitleWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   filterTitle: {
     fontSize: 16,
