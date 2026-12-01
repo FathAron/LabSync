@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +24,7 @@ import type {
   ApiResponse,
   CreateLaboratoryInput,
   Laboratory,
+  UserProfile,
 } from '../../../types/models';
 
 type Props = {
@@ -38,6 +40,38 @@ type Props = {
   ) => Promise<ApiResponse<void>>;
   onDeleteLaboratory: (
     laboratoryId: string
+  ) => Promise<ApiResponse<void>>;
+    asprakUsers?: UserProfile[];
+  asprakLoading?: boolean;
+  onAssignAssistantToLaboratory?: (
+    laboratoryId: string,
+    assistantUid: string
+  ) => Promise<ApiResponse<void>>;
+  onRemoveAssistantFromLaboratory?: (
+    laboratoryId: string,
+    assistantUid: string
+  ) => Promise<ApiResponse<void>>;
+  onMoveAssistantBetweenLaboratories?: (
+    sourceLaboratoryId: string,
+    destinationLaboratoryId: string,
+    assistantUid: string
+  ) => Promise<ApiResponse<void>>;
+    students?: UserProfile[];
+
+  onAssignStudentToLaboratory?: (
+    laboratoryId: string,
+    studentUid: string
+  ) => Promise<ApiResponse<void>>;
+
+  onRemoveStudentFromLaboratory?: (
+    laboratoryId: string,
+    studentUid: string
+  ) => Promise<ApiResponse<void>>;
+
+  onMoveStudentBetweenLaboratories?: (
+    sourceLaboratoryId: string,
+    destinationLaboratoryId: string,
+    studentUid: string
   ) => Promise<ApiResponse<void>>;
 };
 
@@ -82,19 +116,47 @@ const LaboratoryManagementModal = ({
   onCreateLaboratory,
   onUpdateLaboratory,
   onDeleteLaboratory,
+  asprakUsers = [],
+  asprakLoading = false,
+  onAssignAssistantToLaboratory,
+  onRemoveAssistantFromLaboratory,
+  onMoveAssistantBetweenLaboratories,
+  students = [],
+  onAssignStudentToLaboratory,
+  onRemoveStudentFromLaboratory,
+  onMoveStudentBetweenLaboratories,
 }: Props) => {
   const [selectedLabId, setSelectedLabId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [asprakPickerLabId, setAsprakPickerLabId] =
+    useState<string | null>(null);
+  const [asprakMoveSelection, setAsprakMoveSelection] =
+    useState<{
+      sourceLabId: string;
+      assistantUid: string;
+    } | null>(null);
+
+  const [studentPickerLabId, setStudentPickerLabId] = useState<string | null>(null);
+
+  const [studentMoveSelection, setStudentMoveSelection] = useState<{
+    sourceLabId: string;
+    studentUid: string;
+  } | null>(null);
 
   const [name, setName] = useState('');
   const [latitude, setLatitude] = useState('');
+  const [courseCode, setCourseCode] = useState('');
+  const [courseName, setCourseName] = useState('');
+  const [locationName, setLocationName] = useState('');
   const [longitude, setLongitude] = useState('');
   const [radiusMeters, setRadiusMeters] = useState('50');
+  const [gracePeriodMinutes, setGracePeriodMinutes] = useState('15');
   const [description, setDescription] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [canOpenSettings, setCanOpenSettings] = useState(false);
 
   const selectedLab = useMemo(
@@ -106,11 +168,16 @@ const LaboratoryManagementModal = ({
     setSelectedLabId(null);
     setEditing(false);
     setName('');
+    setCourseCode('');
+    setCourseName('');
+    setLocationName('');
+    setGracePeriodMinutes('15');
     setLatitude('');
     setLongitude('');
     setRadiusMeters('50');
     setDescription('');
     setError('');
+    setSuccess('');
     setCanOpenSettings(false);
   };
 
@@ -123,11 +190,16 @@ const LaboratoryManagementModal = ({
   const startCreate = () => {
     setSelectedLabId(null);
     setName('');
+    setCourseCode('');
+    setCourseName('');
+    setLocationName('');
+    setGracePeriodMinutes('15');
     setLatitude('');
     setLongitude('');
     setRadiusMeters('50');
     setDescription('');
     setError('');
+    setSuccess('');
     setCanOpenSettings(false);
     setEditing(true);
   };
@@ -135,11 +207,18 @@ const LaboratoryManagementModal = ({
   const startEdit = (lab: Laboratory) => {
     setSelectedLabId(lab.id);
     setName(lab.name);
+    setCourseCode(lab.courseCode ?? '');
+    setCourseName(lab.courseName ?? '');
+    setLocationName(lab.locationName ?? '');
     setLatitude(String(lab.latitude));
     setLongitude(String(lab.longitude));
     setRadiusMeters(String(lab.radiusMeters));
+    setGracePeriodMinutes(
+      String(lab.gracePeriodMinutes ?? 15)
+    );
     setDescription(lab.description ?? '');
     setError('');
+    setSuccess('');
     setCanOpenSettings(false);
     setEditing(true);
   };
@@ -216,13 +295,37 @@ const LaboratoryManagementModal = ({
     setBusy(true);
 
     try {
-      const payload: CreateLaboratoryInput = {
-        name: name.trim(),
-        latitude: parsedLat,
-        longitude: parsedLng,
-        radiusMeters: Math.round(parsedRadius),
-        description: description.trim(),
-      };
+      const parsedGracePeriod = Number(gracePeriodMinutes);
+
+        if (!courseCode.trim() || !courseName.trim()) {
+          setError('Kode dan nama mata kuliah wajib diisi.');
+          return;
+        }
+
+        if (!locationName.trim()) {
+          setError('Lokasi laboratorium wajib diisi.');
+          return;
+        }
+
+        if (
+          !Number.isInteger(parsedGracePeriod) ||
+          parsedGracePeriod < 0
+        ) {
+          setError('Grace period harus berupa bilangan bulat minimal 0 menit.');
+          return;
+        }
+
+        const payload: CreateLaboratoryInput = {
+          name: name.trim(),
+          courseCode: courseCode.trim(),
+          courseName: courseName.trim(),
+          locationName: locationName.trim(),
+          latitude: parsedLat,
+          longitude: parsedLng,
+          radiusMeters: Math.round(parsedRadius),
+          gracePeriodMinutes: parsedGracePeriod,
+          description: description.trim(),
+        };
 
       const result = selectedLab
         ? await onUpdateLaboratory(selectedLab.id, payload)
@@ -230,11 +333,13 @@ const LaboratoryManagementModal = ({
 
       if (result.ok) {
         setEditing(false);
+        setSuccess(result.message || 'Laboratorium berhasil disimpan.');
 
         if ('data' in result && result.data) {
           setSelectedLabId(result.data.id);
         }
       } else {
+        setSuccess('');
         setError(result.message);
       }
     } finally {
@@ -243,33 +348,52 @@ const LaboratoryManagementModal = ({
   };
 
   const handleDelete = (lab: Laboratory) => {
-    Alert.alert(
-      'Hapus Laboratorium?',
-      `Laboratorium ${lab.name} akan dihapus dari daftar. Laboratorium yang masih dipakai sesi tidak dapat dihapus.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
+    const message =
+      `Laboratorium ${lab.name} akan dihapus dari daftar. ` +
+      'Laboratorium yang masih dipakai sesi tidak dapat dihapus.';
 
-            try {
-              const result = await onDeleteLaboratory(lab.id);
-              if (result.ok) {
-                setSelectedLabId(null);
-                setEditing(false);
-                setError('');
-              } else {
-                setError(result.message);
-              }
-            } finally {
-              setBusy(false);
-            }
-          },
+    const executeDelete = async () => {
+      setBusy(true);
+      setError('');
+
+      try {
+        const result = await onDeleteLaboratory(lab.id);
+
+        if (result.ok) {
+          setSelectedLabId(null);
+          setEditing(false);
+          setError('');
+        } else {
+          setError(result.message);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal menghapus laboratorium.'
+        );
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Hapus Laboratorium?\n\n${message}`)) {
+        void executeDelete();
+      }
+      return;
+    }
+
+    Alert.alert('Hapus Laboratorium?', message, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: () => {
+          void executeDelete();
         },
-      ]
-    );
+      },
+    ]);
   };
 
   return (
@@ -307,6 +431,27 @@ const LaboratoryManagementModal = ({
             value={name}
             onChangeText={setName}
             placeholder="Lab B (Gedung E Lantai 2)"
+          />
+
+          <Field
+            label="Kode Mata Kuliah *"
+            value={courseCode}
+            onChangeText={setCourseCode}
+            placeholder="Contoh: IF101"
+          />
+
+          <Field
+            label="Nama Mata Kuliah *"
+            value={courseName}
+            onChangeText={setCourseName}
+            placeholder="Contoh: Pemrograman Dasar"
+          />
+
+          <Field
+            label="Lokasi Laboratorium *"
+            value={locationName}
+            onChangeText={setLocationName}
+            placeholder="Contoh: Gedung E Lantai 2"
           />
 
           <Pressable
@@ -359,6 +504,14 @@ const LaboratoryManagementModal = ({
           />
 
           <Field
+            label="Grace Period (menit) *"
+            value={gracePeriodMinutes}
+            onChangeText={setGracePeriodMinutes}
+            placeholder="15"
+            keyboardType="numeric"
+          />
+
+          <Field
             label="Keterangan Lokasi (opsional)"
             value={description}
             onChangeText={setDescription}
@@ -395,6 +548,39 @@ const LaboratoryManagementModal = ({
         </View>
       ) : null}
 
+      {/* SUCCESS */}
+      {success ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.xs,
+            backgroundColor: '#E8F5E9',
+            borderWidth: 1,
+            borderColor: '#A5D6A7',
+            padding: spacing.md,
+            borderRadius: radius.md,
+            marginBottom: spacing.md,
+          }}
+        >
+          <Ionicons
+            name="checkmark-circle-outline"
+            size={16}
+            color="#16803D"
+          />
+          <Text
+            style={{
+              flex: 1,
+              color: '#166534',
+              fontSize: 12,
+              fontWeight: '600',
+            }}
+          >
+            {success}
+          </Text>
+        </View>
+      ) : null}
+
       {/* ERROR */}
       {error ? (
         <View style={styles.errorBox}>
@@ -424,6 +610,44 @@ const LaboratoryManagementModal = ({
       ) : (
         laboratories.map((lab) => {
           const isSelected = selectedLab?.id === lab.id;
+          
+          const assignedAsprakIds = lab.assistantIds ?? [];
+
+          const assignedAsprakUsers = asprakUsers.filter(
+            (user) => assignedAsprakIds.includes(user.uid)
+          );
+          
+          const assignedStudentIds = lab.studentIds ?? [];
+
+          const assignedStudents = students.filter((student) =>
+            assignedStudentIds.includes(student.uid)
+          );
+
+          const availableStudents = students.filter(
+            (student) => !assignedStudentIds.includes(student.uid)
+          );
+
+          const availableStudentMoveLabs =
+            studentMoveSelection?.sourceLabId === lab.id
+              ? laboratories.filter(
+                  (destinationLab) =>
+                    destinationLab.id !== lab.id &&
+                    destinationLab.courseCode === lab.courseCode &&
+                    destinationLab.aslabId === lab.aslabId &&
+                    !(destinationLab.studentIds ?? []).includes(
+                      studentMoveSelection.studentUid
+                    )
+                )
+              : [];
+
+          const availableAsprakUsers = asprakUsers.filter(
+            (user) => !assignedAsprakIds.includes(user.uid)
+          );
+
+          const moveSelection =
+            asprakMoveSelection?.sourceLabId === lab.id
+              ? asprakMoveSelection
+              : null;
 
           return (
             <View
@@ -445,6 +669,553 @@ const LaboratoryManagementModal = ({
 
                 {lab.description ? (
                   <Text style={styles.labDesc}>{lab.description}</Text>
+                ) : null}
+
+                <View style={styles.asprakSection}>
+                  <Text style={styles.asprakTitle}>
+                    Asprak ({assignedAsprakUsers.length})
+                  </Text>
+
+                  {asprakLoading ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={colors.primary}
+                    />
+                  ) : assignedAsprakUsers.length > 0 ? (
+                    assignedAsprakUsers.map((user) => (
+                      <View key={user.uid} style={styles.assignedAsprakRow}>
+                        <Text style={styles.asprakName}>
+                          {user.name} ({user.nim || user.email})
+                        </Text>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Pindahkan ${user.name}`}
+                          onPress={() => {
+                            setAsprakPickerLabId(null);
+                            setAsprakMoveSelection({
+                              sourceLabId: lab.id,
+                              assistantUid: user.uid,
+                            });
+                          }}
+                          style={styles.moveAsprakBtn}
+                        >
+                          <Ionicons
+                            name="swap-horizontal-outline"
+                            size={17}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Hapus penugasan ${user.name}`}
+                          disabled={busy || !onRemoveAssistantFromLaboratory}
+                          onPress={() => {
+                            if (!onRemoveAssistantFromLaboratory || busy) return;
+
+                            const message =
+                              `Keluarkan ${user.name} dari laboratorium ${lab.name}?`;
+
+                            const executeRemoval = async () => {
+                              setBusy(true);
+                              setError('');
+
+                              try {
+                                const result = await onRemoveAssistantFromLaboratory(
+                                  lab.id,
+                                  user.uid
+                                );
+
+                                if (!result.ok) {
+                                  setError(result.message);
+                                }
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal menghapus penugasan Asprak.'
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            };
+
+                            if (Platform.OS === 'web') {
+                              if (window.confirm(message)) {
+                                void executeRemoval();
+                              }
+                              return;
+                            }
+
+                            Alert.alert(
+                              'Hapus Penugasan Asprak',
+                              message,
+                              [
+                                { text: 'Batal', style: 'cancel' },
+                                {
+                                  text: 'Hapus',
+                                  style: 'destructive',
+                                  onPress: () => {
+                                    void executeRemoval();
+                                  },
+                                },
+                              ]
+                            );
+                          }}
+                          style={styles.removeAsprakBtn}
+                        >
+                          <Ionicons
+                            name="person-remove-outline"
+                            size={17}
+                            color={colors.danger}
+                          />
+                        </Pressable>
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={styles.asprakEmpty}>
+                      Belum ada Asprak yang ditugaskan.
+                    </Text>
+                  )}
+                </View>
+                <View style={styles.asprakSection}>
+                  <Text style={styles.asprakTitle}>Mahasiswa</Text>
+
+                  {assignedStudents.length === 0 ? (
+                    <Text style={styles.asprakEmpty}>
+                      Belum ada mahasiswa di laboratorium ini.
+                    </Text>
+                  ) : (
+                    assignedStudents.map((student) => (
+                      <View key={student.uid} style={styles.assignedAsprakRow}>
+                        <Text style={styles.asprakName}>
+                          {student.name} ({student.nim || student.email || student.uid})
+                        </Text>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Pindahkan mahasiswa ${student.name}`}
+                          onPress={() => {
+                            setStudentPickerLabId(null);
+                            setStudentMoveSelection({
+                              sourceLabId: lab.id,
+                              studentUid: student.uid,
+                            });
+                          }}
+                          style={styles.moveAsprakBtn}
+                        >
+                          <Ionicons
+                            name="swap-horizontal-outline"
+                            size={17}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Hapus mahasiswa ${student.name}`}
+                          disabled={busy || !onRemoveStudentFromLaboratory}
+                          onPress={() => {
+                            if (!onRemoveStudentFromLaboratory || busy) return;
+
+                            const message =
+                              `Keluarkan ${student.name} dari laboratorium ${lab.name}?`;
+
+                            const executeRemoval = async () => {
+                              setBusy(true);
+                              setError('');
+
+                              try {
+                                const result = await onRemoveStudentFromLaboratory(
+                                  lab.id,
+                                  student.uid
+                                );
+
+                                if (!result.ok) {
+                                  setError(result.message);
+                                }
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal menghapus mahasiswa dari laboratorium.'
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            };
+
+                            if (Platform.OS === 'web') {
+                              if (window.confirm(message)) {
+                                void executeRemoval();
+                              }
+                              return;
+                            }
+
+                            Alert.alert('Hapus Mahasiswa', message, [
+                              { text: 'Batal', style: 'cancel' },
+                              {
+                                text: 'Hapus',
+                                style: 'destructive',
+                                onPress: () => {
+                                  void executeRemoval();
+                                },
+                              },
+                            ]);
+                          }}
+                          style={styles.removeAsprakBtn}
+                        >
+                          <Ionicons
+                            name="person-remove-outline"
+                            size={17}
+                            color={colors.danger}
+                          />
+                        </Pressable>
+                      </View>
+                    ))
+                  )}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy || !onAssignStudentToLaboratory}
+                  onPress={() =>
+                    setStudentPickerLabId((previous) =>
+                      previous === lab.id ? null : lab.id
+                    )
+                  }
+                  style={styles.addAsprakBtn}
+                >
+                  <Ionicons
+                    name="person-add-outline"
+                    size={17}
+                    color={colors.primary}
+                  />
+                  <Text style={styles.addAsprakText}>Tambah Mahasiswa</Text>
+                </Pressable>
+
+                {studentPickerLabId === lab.id && (
+                  <View style={styles.asprakPicker}>
+                    {availableStudents.length > 0 ? (
+                      availableStudents.map((student) => (
+                        <Pressable
+                          key={student.uid}
+                          accessibilityRole="button"
+                          disabled={busy || !onAssignStudentToLaboratory}
+                          onPress={async () => {
+                            if (!onAssignStudentToLaboratory || busy) return;
+
+                            setBusy(true);
+                            setError('');
+
+                            try {
+                              const result = await onAssignStudentToLaboratory(
+                                lab.id,
+                                student.uid
+                              );
+
+                              if (!result.ok) {
+                                setError(result.message);
+                              } else {
+                                setSuccess(
+                                  `${student.name} berhasil ditambahkan ke laboratorium ${lab.name}.`
+                                );
+                                setStudentPickerLabId(null);
+                              }
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Gagal menambahkan mahasiswa.'
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          style={styles.asprakOption}
+                        >
+                          <View style={styles.asprakOptionInfo}>
+                            <Text style={styles.asprakOptionName}>
+                              {student.name}
+                            </Text>
+                            <Text style={styles.asprakOptionMeta}>
+                              {student.nim || student.email || student.uid}
+                            </Text>
+                          </View>
+                          <Ionicons
+                            name="add-circle-outline"
+                            size={20}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+                      ))
+                    ) : (
+                      <Text style={styles.asprakEmpty}>
+                        Tidak ada mahasiswa yang tersedia.
+                      </Text>
+                    )}
+                  </View>
+                )}
+                {studentMoveSelection?.sourceLabId === lab.id && (
+                  <View style={styles.asprakPicker}>
+                    <Text style={styles.asprakTitle}>
+                      Pindahkan ke laboratorium:
+                    </Text>
+
+                    {availableStudentMoveLabs.length > 0 ? (
+                      availableStudentMoveLabs.map((destinationLab) => (
+                        <Pressable
+                          key={destinationLab.id}
+                          accessibilityRole="button"
+                          disabled={busy || !onMoveStudentBetweenLaboratories}
+                          onPress={async () => {
+                            if (!onMoveStudentBetweenLaboratories || busy) return;
+
+                            const selection = studentMoveSelection;
+                            if (!selection) return;
+
+                            setBusy(true);
+                            setError('');
+
+                            try {
+                              const result = await onMoveStudentBetweenLaboratories(
+                                selection.sourceLabId,
+                                destinationLab.id,
+                                selection.studentUid
+                              );
+
+                              if (!result.ok) {
+                                setError(result.message);
+                              } else {
+                                setStudentMoveSelection(null);
+                              }
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Gagal memindahkan mahasiswa.'
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          style={styles.asprakOption}
+                        >
+                          <View style={styles.asprakOptionInfo}>
+                            <Text style={styles.asprakOptionName}>
+                              {destinationLab.name}
+                            </Text>
+                            <Text style={styles.asprakOptionMeta}>
+                              {destinationLab.courseName || destinationLab.courseCode}
+                            </Text>
+                          </View>
+
+                          <Ionicons
+                            name="swap-horizontal-outline"
+                            size={20}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+                      ))
+                    ) : (
+                      <Text style={styles.asprakEmpty}>
+                        Tidak ada laboratorium tujuan yang sesuai.
+                      </Text>
+                    )}
+
+                    <Pressable
+                      onPress={() => setStudentMoveSelection(null)}
+                      style={styles.addAsprakBtn}
+                    >
+                      <Text style={styles.addAsprakText}>Batal</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    setAsprakPickerLabId((previous) =>
+                      previous === lab.id ? null : lab.id
+                    )
+                  }
+                  style={styles.addAsprakBtn}
+                >
+                  <Ionicons
+                    name="person-add-outline"
+                    size={15}
+                    color={colors.primary}
+                  />
+                  <Text style={styles.addAsprakText}>
+                    {asprakPickerLabId === lab.id
+                      ? 'Tutup Pilihan'
+                      : 'Tambah Asprak'}
+                  </Text>
+                </Pressable>
+                {asprakPickerLabId === lab.id ? (
+                  <View style={styles.asprakPicker}>
+                    {asprakLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.primary}
+                      />
+                    ) : availableAsprakUsers.length > 0 ? (
+                      availableAsprakUsers.map((user) => (
+                        <Pressable
+                          key={user.uid}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Tugaskan ${user.name}`}
+                          disabled={busy || !onAssignAssistantToLaboratory}
+                          onPress={async () => {
+                            if (!onAssignAssistantToLaboratory || busy) return;
+
+                            setBusy(true);
+                            setError('');
+
+                            try {
+                              const result = await onAssignAssistantToLaboratory(
+                                lab.id,
+                                user.uid
+                              );
+
+                              if (result.ok) {
+                                setSuccess(
+                                  `${user.name} berhasil ditugaskan ke laboratorium ${lab.name}.`
+                                );
+                                setAsprakPickerLabId(null);
+                              } else {
+                                setError(result.message);
+                              }
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          style={[
+                            styles.asprakOption,
+                            busy && styles.disabledBtn,
+                          ]}
+                        >
+                          <View style={styles.asprakOptionInfo}>
+                            <Text style={styles.asprakOptionName}>
+                              {user.name}
+                            </Text>
+                            <Text style={styles.asprakOptionMeta}>
+                              {user.nim || user.email}
+                            </Text>
+                          </View>
+
+                          <Ionicons
+                            name="add-circle-outline"
+                            size={20}
+                            color={colors.primary}
+                          />
+                        </Pressable>
+                      ))
+                    ) : (
+                      <Text style={styles.asprakEmpty}>
+                        Tidak ada Asprak yang tersedia.
+                      </Text>
+                    )}
+                  </View>
+                ) : null}   
+
+                {/* Pemilih Laboratorium Tujuan */}
+                {moveSelection ? (
+                  <View style={styles.asprakPicker}>
+                    <Text style={styles.asprakTitle}>
+                      Pilih Laboratorium Tujuan
+                    </Text>
+
+                    {laboratories.filter(
+                      (candidate) =>
+                        candidate.id !== lab.id &&
+                        Boolean(lab.courseCode) &&
+                        candidate.courseCode === lab.courseCode &&
+                        candidate.aslabId === lab.aslabId &&
+                        !(candidate.assistantIds ?? []).includes(
+                          moveSelection.assistantUid
+                        )
+                    ).length > 0 ? (
+                      laboratories
+                        .filter(
+                          (candidate) =>
+                            candidate.id !== lab.id &&
+                            Boolean(lab.courseCode) &&
+                            candidate.courseCode === lab.courseCode &&
+                            candidate.aslabId === lab.aslabId &&
+                            !(candidate.assistantIds ?? []).includes(
+                              moveSelection.assistantUid
+                            )
+                        )
+                        .map((destinationLab) => (
+                          <Pressable
+                            key={destinationLab.id}
+                            accessibilityRole="button"
+                            disabled={busy || !onMoveAssistantBetweenLaboratories}
+                            onPress={async () => {
+                              if (!onMoveAssistantBetweenLaboratories || busy) return;
+
+                              setBusy(true);
+                              setError('');
+
+                              try {
+                                const result =
+                                  await onMoveAssistantBetweenLaboratories(
+                                    moveSelection.sourceLabId,
+                                    destinationLab.id,
+                                    moveSelection.assistantUid
+                                  );
+
+                                if (result.ok) {
+                                  setAsprakMoveSelection(null);
+                                } else {
+                                  setError(result.message);
+                                }
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal memindahkan Asprak.'
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            style={[
+                              styles.asprakOption,
+                              busy && styles.disabledBtn,
+                            ]}
+                          >
+                            <View style={styles.asprakOptionInfo}>
+                              <Text style={styles.asprakOptionName}>
+                                {destinationLab.name}
+                              </Text>
+
+                              <Text style={styles.asprakOptionMeta}>
+                                {destinationLab.courseName}
+                              </Text>
+                            </View>
+
+                            <Ionicons
+                              name="arrow-forward-circle-outline"
+                              size={20}
+                              color={colors.primary}
+                            />
+                          </Pressable>
+                        ))
+                    ) : (
+                      <Text style={styles.asprakEmpty}>
+                        Tidak ada laboratorium tujuan yang tersedia untuk mata kuliah ini.
+                      </Text>
+                    )}
+
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setAsprakMoveSelection(null)}
+                      style={styles.addAsprakBtn}
+                    >
+                      <Text style={styles.addAsprakText}>Batal</Text>
+                    </Pressable>
+                  </View>
                 ) : null}
               </View>
 
@@ -695,6 +1466,95 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
+  },
+    asprakSection: {
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  asprakTitle: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: spacing.xs,
+  },
+  asprakName: {
+    color: colors.text,
+    fontSize: 12,
+    marginBottom: spacing.xs,
+  },
+  asprakEmpty: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  addAsprakBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+  },
+  addAsprakText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  asprakPicker: {
+    marginTop: spacing.sm,
+    padding: spacing.sm,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    gap: spacing.xs,
+  },
+  asprakOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+  },
+  asprakOptionInfo: {
+    flex: 1,
+    marginRight: spacing.sm,
+  },
+  asprakOptionName: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  asprakOptionMeta: {
+    color: colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  assignedAsprakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
+  },
+
+  removeAsprakBtn: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+  },
+  moveAsprakBtn: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+    marginRight: spacing.xs,
   },
 });
 

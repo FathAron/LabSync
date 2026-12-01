@@ -1,5 +1,7 @@
 import {
   addDoc,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -9,6 +11,7 @@ import {
   query,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 import type {
@@ -130,9 +133,12 @@ const requireAssistant = (
     );
   }
 
-  if (user.role !== 'assistant') {
+  if (
+    user.role !== 'assistant' ||
+    user.assistantRole?.toLowerCase().trim() !== 'aslab'
+  ) {
     throw new LaboratoryError(
-      'Hanya asisten yang dapat mengelola lokasi laboratorium.',
+      'Hanya Aslab yang dapat mengelola data laboratorium.',
       'FORBIDDEN'
     );
   }
@@ -157,14 +163,53 @@ export const normalizeLaboratory = (
   id: string
 ): Laboratory => {
   const description = asString(raw.description).trim();
+  const courseCode = asString(raw.courseCode).trim();
+  const courseName = asString(raw.courseName).trim();
+  const locationName = asString(raw.locationName).trim();
+  const aslabId = asString(raw.aslabId).trim();
+
+  const assistantIds = Array.isArray(raw.assistantIds)
+    ? raw.assistantIds.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim().length > 0
+      )
+    : [];
+
+  const studentIds = Array.isArray(raw.studentIds)
+    ? raw.studentIds.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim().length > 0
+      )
+    : [];
 
   return {
     id,
-    name: asString(raw.name),
+    name: asString(raw.name).trim(),
+
+    ...(courseCode ? { courseCode } : {}),
+    ...(courseName ? { courseName } : {}),
+    ...(locationName ? { locationName } : {}),
+    ...(aslabId ? { aslabId } : {}),
+
     latitude: asNumber(raw.latitude),
     longitude: asNumber(raw.longitude),
     radiusMeters: asNumber(raw.radiusMeters, 50),
+
+    ...(typeof raw.gracePeriodMinutes === 'number' &&
+    Number.isFinite(raw.gracePeriodMinutes)
+      ? { gracePeriodMinutes: raw.gracePeriodMinutes }
+      : {}),
+
+    ...(typeof raw.fineAmount === 'number' &&
+    Number.isFinite(raw.fineAmount)
+      ? { fineAmount: raw.fineAmount }
+      : {}),
+
+    assistantIds,
+    studentIds,
+
     ...(description ? { description } : {}),
+
     createdAt: asString(raw.createdAt),
     updatedAt: asString(raw.updatedAt),
   };
@@ -256,6 +301,46 @@ export const subscribeLaboratories = (
   );
 };
 
+export const subscribeAsprakUsers = (
+  onData: (users: UserProfile[]) => void,
+  onError: (message: string) => void
+): (() => void) => {
+  if (!isFirebaseConfigured) {
+    onError(
+      'Konfigurasi Firebase belum tersedia. Data Asprak belum dapat dimuat.'
+    );
+    return () => undefined;
+  }
+
+  const assistantsQuery = query(
+    collection(db, 'users'),
+    where('role', '==', 'assistant')
+  );
+
+  return onSnapshot(
+    assistantsQuery,
+    (snapshot) => {
+      const asprakUsers: UserProfile[] = snapshot.docs
+        .map((item) => ({
+          ...item.data(),
+          uid: item.id,
+        } as UserProfile))
+        .filter(
+          (user) =>
+            user.assistantRole?.toLowerCase().trim() !== 'aslab'
+        );
+
+      onData(asprakUsers);
+    },
+    (error) => {
+      onError(
+        error.message ||
+          'Gagal memuat daftar Asprak dari Firestore.'
+      );
+    }
+  );
+};
+
 // ==========================================
 // LABORATORY CRUD
 // ==========================================
@@ -266,39 +351,71 @@ export const createLaboratory = async (
 ): Promise<ApiResponse<Laboratory>> => {
   try {
     requireFirebase();
-    requireAssistant(currentUser);
+    const assistant = requireAssistant(currentUser);
 
     const normalizedInput: CreateLaboratoryInput = {
       name: input.name.trim(),
+      courseCode: input.courseCode?.trim() ?? '',
+      courseName: input.courseName?.trim() ?? '',
+      locationName: input.locationName?.trim() ?? '',
       latitude: Number(input.latitude),
       longitude: Number(input.longitude),
       radiusMeters: Math.round(Number(input.radiusMeters)),
+      gracePeriodMinutes: input.gracePeriodMinutes ?? 15,
+      aslabId: assistant.uid,
+      assistantIds: [],
+      studentIds: [],
       description: input.description?.trim() ?? '',
     };
 
-    const validation = validateLaboratoryInput(
-      normalizedInput
-    );
+    if (!normalizedInput.courseCode || !normalizedInput.courseName) {
+      return makeError(
+        'Kode dan nama mata kuliah wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (!normalizedInput.locationName) {
+      return makeError(
+        'Lokasi laboratorium wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const validation = validateLaboratoryInput(normalizedInput);
 
     if (validation) {
       return makeError(validation, 'VALIDATION_ERROR');
+    }
+
+    if (
+      !Number.isInteger(normalizedInput.gracePeriodMinutes) ||
+      normalizedInput.gracePeriodMinutes! < 0
+    ) {
+      return makeError(
+        'Grace period harus berupa bilangan bulat minimal 0 menit.',
+        'VALIDATION_ERROR'
+      );
     }
 
     const existingSnap = await getDocs(
       collection(db, 'laboratories')
     );
 
-    const duplicate = existingSnap.docs.some(
-      (item) =>
-        asString(item.data().name)
-          .trim()
-          .toLowerCase() ===
-        normalizedInput.name.toLowerCase()
-    );
+    const duplicate = existingSnap.docs.some((item) => {
+      const data = item.data();
+
+      return (
+        asString(data.courseCode).trim().toLowerCase() ===
+          normalizedInput.courseCode!.toLowerCase() &&
+        asString(data.name).trim().toLowerCase() ===
+          normalizedInput.name.toLowerCase()
+      );
+    });
 
     if (duplicate) {
       return makeError(
-        'Laboratorium dengan nama tersebut sudah terdaftar.',
+        'Nama laboratorium tersebut sudah digunakan pada mata kuliah ini.',
         'ALREADY_EXISTS'
       );
     }
@@ -306,17 +423,10 @@ export const createLaboratory = async (
     const createdAt = nowIso();
 
     const payload: Record<string, unknown> = {
-      name: normalizedInput.name,
-      latitude: normalizedInput.latitude,
-      longitude: normalizedInput.longitude,
-      radiusMeters: normalizedInput.radiusMeters,
+      ...normalizedInput,
       createdAt,
       updatedAt: createdAt,
     };
-
-    if (normalizedInput.description) {
-      payload.description = normalizedInput.description;
-    }
 
     const ref = await addDoc(
       collection(db, 'laboratories'),
@@ -342,7 +452,7 @@ export const updateLaboratory = async (
 ): Promise<ApiResponse<void>> => {
   try {
     requireFirebase();
-    requireAssistant(currentUser);
+    const assistant = requireAssistant(currentUser);
 
     const ref = doc(db, 'laboratories', laboratoryId);
     const snap = await getDoc(ref);
@@ -359,8 +469,24 @@ export const updateLaboratory = async (
       snap.id
     );
 
+    if (current.aslabId !== assistant.uid) {
+      return makeError(
+        'Anda hanya dapat mengubah laboratorium milik Anda.',
+        'FORBIDDEN'
+      );
+    }
+
     const nextInput: CreateLaboratoryInput = {
       name: (patch.name ?? current.name).trim(),
+      courseCode: (
+        patch.courseCode ?? current.courseCode ?? ''
+      ).trim(),
+      courseName: (
+        patch.courseName ?? current.courseName ?? ''
+      ).trim(),
+      locationName: (
+        patch.locationName ?? current.locationName ?? ''
+      ).trim(),
       latitude:
         patch.latitude !== undefined
           ? Number(patch.latitude)
@@ -373,11 +499,29 @@ export const updateLaboratory = async (
         patch.radiusMeters !== undefined
           ? Math.round(Number(patch.radiusMeters))
           : current.radiusMeters,
+      gracePeriodMinutes:
+        patch.gracePeriodMinutes ??
+        current.gracePeriodMinutes ??
+        15,
       description:
         patch.description !== undefined
           ? patch.description.trim()
           : (current.description ?? ''),
     };
+
+    if (!nextInput.courseCode || !nextInput.courseName) {
+      return makeError(
+        'Kode dan nama mata kuliah wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (!nextInput.locationName) {
+      return makeError(
+        'Lokasi laboratorium wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
 
     const validation = validateLaboratoryInput(nextInput);
 
@@ -386,34 +530,48 @@ export const updateLaboratory = async (
     }
 
     if (
-      nextInput.name.toLowerCase() !==
-      current.name.trim().toLowerCase()
+      !Number.isInteger(nextInput.gracePeriodMinutes) ||
+      nextInput.gracePeriodMinutes! < 0
     ) {
-      const existingSnap = await getDocs(
-        collection(db, 'laboratories')
+      return makeError(
+        'Grace period harus berupa bilangan bulat minimal 0 menit.',
+        'VALIDATION_ERROR'
       );
+    }
 
-      const duplicate = existingSnap.docs.some(
-        (item) =>
-          item.id !== laboratoryId &&
-          asString(item.data().name)
-            .trim()
-            .toLowerCase() === nextInput.name.toLowerCase()
+    const existingSnap = await getDocs(
+      collection(db, 'laboratories')
+    );
+
+    const duplicate = existingSnap.docs.some((item) => {
+      if (item.id === laboratoryId) return false;
+
+      const data = item.data();
+
+      return (
+        asString(data.courseCode).trim().toLowerCase() ===
+          nextInput.courseCode!.toLowerCase() &&
+        asString(data.name).trim().toLowerCase() ===
+          nextInput.name.toLowerCase()
       );
+    });
 
-      if (duplicate) {
-        return makeError(
-          'Laboratorium dengan nama tersebut sudah terdaftar.',
-          'ALREADY_EXISTS'
-        );
-      }
+    if (duplicate) {
+      return makeError(
+        'Nama laboratorium tersebut sudah digunakan pada mata kuliah ini.',
+        'ALREADY_EXISTS'
+      );
     }
 
     await updateDoc(ref, {
       name: nextInput.name,
+      courseCode: nextInput.courseCode,
+      courseName: nextInput.courseName,
+      locationName: nextInput.locationName,
       latitude: nextInput.latitude,
       longitude: nextInput.longitude,
       radiusMeters: nextInput.radiusMeters,
+      gracePeriodMinutes: nextInput.gracePeriodMinutes,
       description: nextInput.description ?? '',
       updatedAt: nowIso(),
     });
@@ -435,7 +593,7 @@ export const deleteLaboratory = async (
 ): Promise<ApiResponse<void>> => {
   try {
     requireFirebase();
-    requireAssistant(currentUser);
+    const assistant = requireAssistant(currentUser);
 
     const ref = doc(db, 'laboratories', laboratoryId);
     const snap = await getDoc(ref);
@@ -444,6 +602,28 @@ export const deleteLaboratory = async (
       return makeError(
         'Data laboratorium tidak ditemukan.',
         'NOT_FOUND'
+      );
+    }
+
+    const current = normalizeLaboratory(
+      snap.data() as Record<string, unknown>,
+      snap.id
+    );
+
+    if (current.aslabId !== assistant.uid) {
+      return makeError(
+        'Anda hanya dapat menghapus laboratorium milik Anda.',
+        'FORBIDDEN'
+      );
+    }
+
+    if (
+      (current.studentIds?.length ?? 0) > 0 ||
+      (current.assistantIds?.length ?? 0) > 0
+    ) {
+      return makeError(
+        'Laboratorium tidak dapat dihapus karena masih memiliki praktikan atau Asprak.',
+        'FORBIDDEN'
       );
     }
 
@@ -463,11 +643,752 @@ export const deleteLaboratory = async (
 
     await deleteDoc(ref);
 
-    return makeSuccess('Data laboratorium berhasil dihapus.');
+    return makeSuccess(
+      'Data laboratorium berhasil dihapus.'
+    );
   } catch (error) {
     return mapError(
       error,
       'Data laboratorium gagal dihapus.'
+    );
+  }
+};
+
+export const assignStudentToLaboratory = async (
+  laboratoryId: string,
+  studentUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const assistant = requireAssistant(currentUser);
+
+    const normalizedUid = studentUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID praktikan wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const labRef = doc(db, 'laboratories', laboratoryId);
+    const studentRef = doc(db, 'users', normalizedUid);
+
+    const [labSnap, studentSnap] = await Promise.all([
+      getDoc(labRef),
+      getDoc(studentRef),
+    ]);
+
+    if (!labSnap.exists()) {
+      return makeError(
+        'Laboratorium tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (!studentSnap.exists()) {
+      return makeError(
+        'Akun praktikan tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const laboratory = normalizeLaboratory(
+      labSnap.data() as Record<string, unknown>,
+      labSnap.id
+    );
+
+    if (laboratory.aslabId !== assistant.uid) {
+      return makeError(
+        'Anda bukan penanggung jawab laboratorium ini.',
+        'FORBIDDEN'
+      );
+    }
+
+    const studentData = studentSnap.data();
+
+    if (studentData.role !== 'student') {
+      return makeError(
+        'Akun yang dipilih bukan akun praktikan.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (!laboratory.courseCode) {
+      return makeError(
+        'Kode mata kuliah laboratorium belum tersedia.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (laboratory.studentIds?.includes(normalizedUid)) {
+      return makeError(
+        'Praktikan sudah terdaftar di laboratorium ini.',
+        'ALREADY_EXISTS'
+      );
+    }
+
+    const courseLabs = await getDocs(
+      query(
+        collection(db, 'laboratories'),
+        where('courseCode', '==', laboratory.courseCode)
+      )
+    );
+
+    const alreadyAssigned = courseLabs.docs.some((item) => {
+      if (item.id === laboratoryId) return false;
+
+      const assignedStudents = item.data().studentIds;
+
+      return (
+        Array.isArray(assignedStudents) &&
+        assignedStudents.includes(normalizedUid)
+      );
+    });
+
+    if (alreadyAssigned) {
+      return makeError(
+        'Praktikan sudah ditempatkan di laboratorium lain untuk mata kuliah ini.',
+        'ALREADY_EXISTS'
+      );
+    }
+
+    await updateDoc(labRef, {
+      studentIds: arrayUnion(normalizedUid),
+      updatedAt: nowIso(),
+    });
+
+    return makeSuccess(
+      'Praktikan berhasil ditambahkan ke laboratorium.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal menambahkan praktikan ke laboratorium.'
+    );
+  }
+};
+
+export const removeStudentFromLaboratory = async (
+  laboratoryId: string,
+  studentUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const aslab = requireAssistant(currentUser);
+
+    const normalizedUid = studentUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID praktikan wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const labRef = doc(db, 'laboratories', laboratoryId);
+    const studentRef = doc(db, 'users', normalizedUid);
+
+    const [labSnap, studentSnap] = await Promise.all([
+      getDoc(labRef),
+      getDoc(studentRef),
+    ]);
+
+    if (!labSnap.exists()) {
+      return makeError(
+        'Laboratorium tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (!studentSnap.exists()) {
+      return makeError(
+        'Akun praktikan tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const laboratory = normalizeLaboratory(
+      labSnap.data() as Record<string, unknown>,
+      labSnap.id
+    );
+
+    if (laboratory.aslabId !== aslab.uid) {
+      return makeError(
+        'Anda bukan penanggung jawab laboratorium ini.',
+        'FORBIDDEN'
+      );
+    }
+
+    if (studentSnap.data().role !== 'student') {
+      return makeError(
+        'Pengguna yang dipilih bukan akun praktikan.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (!(laboratory.studentIds ?? []).includes(normalizedUid)) {
+      return makeError(
+        'Praktikan tidak terdaftar di laboratorium ini.',
+        'NOT_FOUND'
+      );
+    }
+
+    await updateDoc(labRef, {
+      studentIds: arrayRemove(normalizedUid),
+      updatedAt: nowIso(),
+    });
+
+    return makeSuccess(
+      'Praktikan berhasil dikeluarkan dari laboratorium.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal mengeluarkan praktikan dari laboratorium.'
+    );
+  }
+};
+
+export const moveStudentBetweenLaboratories = async (
+  sourceLaboratoryId: string,
+  destinationLaboratoryId: string,
+  studentUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const aslab = requireAssistant(currentUser);
+
+    const normalizedUid = studentUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID praktikan wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (sourceLaboratoryId === destinationLaboratoryId) {
+      return makeError(
+        'Laboratorium asal dan tujuan tidak boleh sama.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const sourceRef = doc(
+      db,
+      'laboratories',
+      sourceLaboratoryId
+    );
+
+    const destinationRef = doc(
+      db,
+      'laboratories',
+      destinationLaboratoryId
+    );
+
+    const studentRef = doc(db, 'users', normalizedUid);
+
+    const [sourceSnap, destinationSnap, studentSnap] =
+      await Promise.all([
+        getDoc(sourceRef),
+        getDoc(destinationRef),
+        getDoc(studentRef),
+      ]);
+
+    if (!sourceSnap.exists() || !destinationSnap.exists()) {
+      return makeError(
+        'Laboratorium asal atau tujuan tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (!studentSnap.exists()) {
+      return makeError(
+        'Akun praktikan tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const sourceLab = normalizeLaboratory(
+      sourceSnap.data() as Record<string, unknown>,
+      sourceSnap.id
+    );
+
+    const destinationLab = normalizeLaboratory(
+      destinationSnap.data() as Record<string, unknown>,
+      destinationSnap.id
+    );
+
+    if (
+      sourceLab.aslabId !== aslab.uid ||
+      destinationLab.aslabId !== aslab.uid
+    ) {
+      return makeError(
+        'Kedua laboratorium harus menjadi tanggung jawab Anda.',
+        'FORBIDDEN'
+      );
+    }
+
+    if (
+      !sourceLab.courseCode ||
+      sourceLab.courseCode !== destinationLab.courseCode
+    ) {
+      return makeError(
+        'Praktikan hanya dapat dipindahkan ke laboratorium dengan mata kuliah yang sama.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (studentSnap.data().role !== 'student') {
+      return makeError(
+        'Pengguna yang dipilih bukan akun praktikan.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const sourceStudents = sourceLab.studentIds ?? [];
+    const destinationStudents = destinationLab.studentIds ?? [];
+
+    if (!sourceStudents.includes(normalizedUid)) {
+      return makeError(
+        'Praktikan tidak terdaftar di laboratorium asal.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (destinationStudents.includes(normalizedUid)) {
+      return makeError(
+        'Praktikan sudah terdaftar di laboratorium tujuan.',
+        'ALREADY_EXISTS'
+      );
+    }
+
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+
+    batch.update(sourceRef, {
+      studentIds: arrayRemove(normalizedUid),
+      updatedAt,
+    });
+
+    batch.update(destinationRef, {
+      studentIds: arrayUnion(normalizedUid),
+      updatedAt,
+    });
+
+    await batch.commit();
+
+    return makeSuccess(
+      'Praktikan berhasil dipindahkan ke laboratorium tujuan.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal memindahkan praktikan.'
+    );
+  }
+};
+
+export const assignAssistantToLaboratory = async (
+  laboratoryId: string,
+  assistantUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const aslab = requireAssistant(currentUser);
+
+    const normalizedUid = assistantUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID Asprak wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const labRef = doc(db, 'laboratories', laboratoryId);
+    const assistantRef = doc(db, 'users', normalizedUid);
+
+    const [labSnap, assistantSnap] = await Promise.all([
+      getDoc(labRef),
+      getDoc(assistantRef),
+    ]);
+
+    if (!labSnap.exists()) {
+      return makeError(
+        'Laboratorium tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (!assistantSnap.exists()) {
+      return makeError(
+        'Akun Asprak tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const laboratory = normalizeLaboratory(
+      labSnap.data() as Record<string, unknown>,
+      labSnap.id
+    );
+
+    if (laboratory.aslabId !== aslab.uid) {
+      return makeError(
+        'Anda bukan penanggung jawab laboratorium ini.',
+        'FORBIDDEN'
+      );
+    }
+
+    if (!laboratory.courseCode) {
+      return makeError(
+        'Kode mata kuliah laboratorium belum tersedia.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const assistantData = assistantSnap.data();
+
+    if (assistantData.role !== 'assistant') {
+      return makeError(
+        'Pengguna yang dipilih bukan akun asisten.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const assistantRole =
+      typeof assistantData.assistantRole === 'string'
+        ? assistantData.assistantRole.trim().toLowerCase()
+        : 'asprak';
+
+    if (assistantRole !== 'asprak') {
+      return makeError(
+        'Pengguna yang dipilih bukan Asprak.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const currentAssistantIds = laboratory.assistantIds ?? [];
+
+    const currentAssignedLabIds = Array.isArray(
+      assistantData.assignedLabIds
+    )
+      ? assistantData.assignedLabIds.filter(
+          (item): item is string => typeof item === 'string'
+        )
+      : [];
+
+    const alreadyAssigned =
+      currentAssistantIds.includes(normalizedUid) &&
+      currentAssignedLabIds.includes(laboratoryId);
+
+    if (alreadyAssigned) {
+      return makeError(
+        'Asprak sudah ditugaskan di laboratorium ini.',
+        'ALREADY_EXISTS'
+      );
+    }
+
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+
+    batch.update(labRef, {
+      assistantIds: arrayUnion(normalizedUid),
+      updatedAt,
+    });
+
+    batch.update(assistantRef, {
+      assignedLabIds: arrayUnion(laboratoryId),
+      updatedAt,
+    });
+
+    await batch.commit();
+
+    return makeSuccess(
+      'Asprak berhasil ditugaskan ke laboratorium.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal menugaskan Asprak ke laboratorium.'
+    );
+  }
+};
+
+export const removeAssistantFromLaboratory = async (
+  laboratoryId: string,
+  assistantUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const aslab = requireAssistant(currentUser);
+
+    const normalizedUid = assistantUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID Asprak wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const labRef = doc(db, 'laboratories', laboratoryId);
+    const assistantRef = doc(db, 'users', normalizedUid);
+
+    const [labSnap, assistantSnap] = await Promise.all([
+      getDoc(labRef),
+      getDoc(assistantRef),
+    ]);
+
+    if (!labSnap.exists() || !assistantSnap.exists()) {
+      return makeError(
+        'Laboratorium atau akun Asprak tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const laboratory = normalizeLaboratory(
+      labSnap.data() as Record<string, unknown>,
+      labSnap.id
+    );
+
+    if (laboratory.aslabId !== aslab.uid) {
+      return makeError(
+        'Anda bukan penanggung jawab laboratorium ini.',
+        'FORBIDDEN'
+      );
+    }
+
+    const assistantData = assistantSnap.data();
+
+    const assistantRole =
+      typeof assistantData.assistantRole === 'string'
+        ? assistantData.assistantRole.trim().toLowerCase()
+        : 'asprak';
+
+    if (
+      assistantData.role !== 'assistant' ||
+      assistantRole !== 'asprak'
+    ) {
+      return makeError(
+        'Pengguna yang dipilih bukan Asprak.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const isAssigned =
+      (laboratory.assistantIds ?? []).includes(normalizedUid);
+
+    const assignedLabIds: string[] = Array.isArray(
+      assistantData.assignedLabIds
+    )
+      ? assistantData.assignedLabIds.filter(
+          (item): item is string => typeof item === 'string'
+        )
+      : [];
+
+    const isLinked = assignedLabIds.includes(laboratoryId);
+
+    if (!isAssigned && !isLinked) {
+      return makeError(
+        'Asprak tidak terdaftar pada laboratorium ini.',
+        'NOT_FOUND'
+      );
+    }
+
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+
+    batch.update(labRef, {
+      assistantIds: arrayRemove(normalizedUid),
+      updatedAt,
+    });
+
+    batch.update(assistantRef, {
+      assignedLabIds: arrayRemove(laboratoryId),
+      updatedAt,
+    });
+
+    await batch.commit();
+
+    return makeSuccess(
+      'Penugasan Asprak berhasil dihapus.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal menghapus penugasan Asprak.'
+    );
+  }
+};
+
+export const moveAssistantBetweenLaboratories = async (
+  sourceLaboratoryId: string,
+  destinationLaboratoryId: string,
+  assistantUid: string,
+  currentUser: UserProfile | null
+): Promise<ApiResponse<void>> => {
+  try {
+    requireFirebase();
+    const aslab = requireAssistant(currentUser);
+
+    const normalizedUid = assistantUid.trim();
+
+    if (!normalizedUid) {
+      return makeError(
+        'UID Asprak wajib diisi.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    if (sourceLaboratoryId === destinationLaboratoryId) {
+      return makeError(
+        'Laboratorium asal dan tujuan tidak boleh sama.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const sourceRef = doc(
+      db,
+      'laboratories',
+      sourceLaboratoryId
+    );
+
+    const destinationRef = doc(
+      db,
+      'laboratories',
+      destinationLaboratoryId
+    );
+
+    const assistantRef = doc(db, 'users', normalizedUid);
+
+    const [sourceSnap, destinationSnap, assistantSnap] =
+      await Promise.all([
+        getDoc(sourceRef),
+        getDoc(destinationRef),
+        getDoc(assistantRef),
+      ]);
+
+    if (!sourceSnap.exists() || !destinationSnap.exists()) {
+      return makeError(
+        'Laboratorium asal atau tujuan tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (!assistantSnap.exists()) {
+      return makeError(
+        'Akun Asprak tidak ditemukan.',
+        'NOT_FOUND'
+      );
+    }
+
+    const sourceLab = normalizeLaboratory(
+      sourceSnap.data() as Record<string, unknown>,
+      sourceSnap.id
+    );
+
+    const destinationLab = normalizeLaboratory(
+      destinationSnap.data() as Record<string, unknown>,
+      destinationSnap.id
+    );
+
+    if (
+      sourceLab.aslabId !== aslab.uid ||
+      destinationLab.aslabId !== aslab.uid
+    ) {
+      return makeError(
+        'Kedua laboratorium harus menjadi tanggung jawab Anda.',
+        'FORBIDDEN'
+      );
+    }
+
+    const assistantData = assistantSnap.data();
+
+    const assistantRole =
+      typeof assistantData.assistantRole === 'string'
+        ? assistantData.assistantRole.trim().toLowerCase()
+        : 'asprak';
+
+    if (
+      assistantData.role !== 'assistant' ||
+      assistantRole !== 'asprak'
+    ) {
+      return makeError(
+        'Pengguna yang dipilih bukan Asprak.',
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const sourceAssistantIds = sourceLab.assistantIds ?? [];
+    const destinationAssistantIds =
+      destinationLab.assistantIds ?? [];
+
+    const assignedLabIds: string[] = Array.isArray(
+      assistantData.assignedLabIds
+    )
+      ? assistantData.assignedLabIds.filter(
+          (item): item is string => typeof item === 'string'
+        )
+      : [];
+
+    if (!sourceAssistantIds.includes(normalizedUid)) {
+      return makeError(
+        'Asprak tidak terdaftar di laboratorium asal.',
+        'NOT_FOUND'
+      );
+    }
+
+    if (
+      destinationAssistantIds.includes(normalizedUid) ||
+      assignedLabIds.includes(destinationLaboratoryId)
+    ) {
+      return makeError(
+        'Asprak sudah ditugaskan di laboratorium tujuan.',
+        'ALREADY_EXISTS'
+      );
+    }
+
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+
+    batch.update(sourceRef, {
+      assistantIds: arrayRemove(normalizedUid),
+      updatedAt,
+    });
+
+    batch.update(destinationRef, {
+      assistantIds: arrayUnion(normalizedUid),
+      updatedAt,
+    });
+
+    const nextAssignedLabIds = [
+      ...assignedLabIds.filter(
+        (id) => id !== sourceLaboratoryId
+      ),
+      destinationLaboratoryId,
+    ];
+
+    batch.update(assistantRef, {
+      assignedLabIds: nextAssignedLabIds,
+      updatedAt,
+    });
+
+    await batch.commit();
+
+    return makeSuccess(
+      'Asprak berhasil dipindahkan ke laboratorium tujuan.'
+    );
+  } catch (error) {
+    return mapError(
+      error,
+      'Gagal memindahkan Asprak.'
     );
   }
 };
