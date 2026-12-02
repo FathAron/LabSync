@@ -1,100 +1,124 @@
-# 📱 LabSync - Repository Proyek (Sprint 1)
-> **Sistem Manajemen Presensi Praktikum Laboratorium**  
-> **Role:** Project Manager  
-> **Target Pengembang:** Tim Programmer  
+# LabSync — Sistem Manajemen & Presensi Praktikum Laboratorium
 
-Selamat datang di repositori **LabSync**. Repositori ini telah disiapkan oleh Project Manager untuk pengerjaan **Sprint 1: Antarmuka dan Alur Praktikum (2 Sudut Pandang: Asisten & Praktikan)**.
+Aplikasi mobile dan web berbasis **React Native (Expo SDK 58 / Expo Router)** dengan backend **Node.js + Firebase Admin SDK + Firestore**, mencakup manajemen jadwal & laboratorium, **Presensi QR Code Dinamis & Kode Manual 6 Digit + GPS Geofencing**, perizinan praktikan dengan **klasifikasi AI sentimen offline**, **Push Notification**, peta laboratorium interaktif (**OpenStreetMap / Leaflet**), serta deteksi keterlambatan & pembayaran denda (**Midtrans Sandbox**).
 
 ---
 
-## 🎯 Target Utama Sprint 1
+## Fitur Utama
 
-Pada sprint ini, tim pengembang ditugaskan untuk membangun antarmuka dan interaksi aplikasi yang dapat **mendemonstrasikan alur lengkap presensi praktikum**:
-1. **Asisten** membuka sesi praktikum.
-2. **Praktikan** melihat jadwal & melakukan presensi mandiri saat sesi dibuka.
-3. **Sistem** mencegah presensi ganda (mahasiswa yang sama tidak dapat presensi 2x pada sesi yang sama).
-4. **Asisten** memantau rekap kehadiran mahasiswa secara *real-time*.
-5. **Asisten** menutup sesi praktikum setelah selesai.
-6. **Praktikan** dapat melihat riwayat kehadiran pribadinya.
-
-> ⚠️ **Catatan Penting**: Karena belum ada database eksternal, data dikelola menggunakan *local state* selama aplikasi berjalan (*in-memory*). Data tidak perlu tersinkronisasi lintas jaringan; pergantian peran dilakukan melalui tombol **Role Switcher** di antarmuka.
-
----
-
-## 📚 Dokumen Spesifikasi Kebutuhan & Tugas (Wajib Dibaca)
-
-Seluruh programmer diharapkan membaca dokumen acuan berikut sebelum menulis kode:
-
-1. 📄 **[Software Requirements Specification (SRS) Sprint 1](file:///d:/PPK/LabSync/docs/SRS_SPRINT_1.md)**
-   - Berisi spesifikasi kebutuhan fungsional (SRS-F01 s/d SRS-F07), non-fungsional, user stories, dan acceptance criteria.
-2. 📋 **[Pembagian Tugas Programmer (Task Breakdown)](file:///d:/PPK/LabSync/docs/TASK_BREAKDOWN_DEVELOPER.md)**
-   - Berisi pembagian tiket kerja (TASK-01 s/d TASK-05) beserta deskripsi tugas dan Definition of Done (DoD).
+1. **Autentikasi & Multi-Role (`Aslab`, `Asprak`, `Praktikan`)**
+   - Isolasi akses per kelas/grup (`A`, `B`, `C`, `IF-xx-xx`) dan aturan keamanan Firestore (`firestore.rules`).
+2. **Presensi QR Dinamis + Kode Manual 6 Digit + GPS Geofencing**
+   - Asprak memulai sesi (`PENDING -> ACTIVE`) -> server menerbitkan QR token kriptografis (rotasi 60 detik + overlap 15 detik) & kode 6 digit (5 menit) serta menampilkan daftar mahasiswa **Belum Hadir**.
+   - Praktikan memindai QR (`/student/scanner`) atau memasukkan kode 6 digit (`/student/attendance`) -> backend memvalidasi identitas JWT, kelas, token/kode, anti-duplikasi (`${sessionId}_${uid}`), dan jarak **Haversine GPS** terhadap koordinat & radius laboratorium.
+3. **Perizinan & Klasifikasi AI Sentimen Offline**
+   - Pengajuan izin oleh praktikan dianalisis secara lokal menggunakan model `model-edom` (`positif`, `netral`, `negatif`) sebagai informasi pendukung bagi Asprak/Aslab.
+4. **Push Notification Real-Time (`Expo Push Service`)**
+   - Pengiriman otomatis saat sesi praktikum dibuka (`ACTIVE`), jadwal diperbarui, pengajuan izin disetujui/ditolak, atau tagihan denda baru terbit.
+5. **Peta Laboratorium & Manajemen Lab Aslab + Pembayaran Denda**
+   - CRUD laboratorium dengan koordinat GPS + radius geofence + pratinjau mini peta, bulk import CSV, rekap denda keterlambatan, dan checkout **Midtrans Sandbox**.
 
 ---
 
-## 🛠️ Tech Stack & Konfigurasi
+## Setup Environment (Wajib 1x Sebelum Demo / Laptop Baru)
 
-- **Framework**: React Native (Expo SDK 58)
-- **Multiplatform**: Mobile (Android/iOS via Expo Go) & Web Preview (`react-native-web`)
-- **Tata Letak**: Murni menggunakan **Flexbox** dan StyleSheet bawaan React Native
-- **State Management**: React Context API / useState / Zustand (bebas disepakati tim)
-
----
-
-## 💻 Panduan Menjalankan Repositori bagi Programmer
-
-### 1. Clone & Pasang Dependensi
-```bash
-git clone https://github.com/FathAron/LabSync.git
-cd LabSync
+### 1. Install Dependensi
+```powershell
+# Di root project
 npm install
+
+# Di folder backend
+cd local-notification-backend
+npm install
+cd ..
 ```
 
-### 2. Menjalankan di Web Browser (Cepat & Ringan)
-```bash
-npm run web
-# atau
-npx expo start --web
-```
-Buka `http://localhost:8081` di browser.
+### 2. Konfigurasi Key Midtrans & Backend (`local-notification-backend/.env`)
+1. Generate **Server Key Sandbox** di dashboard Midtrans:
+   - https://dashboard.sandbox.midtrans.com/settings/access-keys/credentials/create
+2. Salin `local-notification-backend/.env.example` menjadi **`local-notification-backend/.env`** (jangan edit `.env.example` dengan key asli):
+   ```env
+   MIDTRANS_SERVER_KEY=SB-Mid-server-ISI_KEY_SANDBOX_ANDA
+   MIDTRANS_IS_PRODUCTION=false
+   PAYMENT_PORT=4000
+   DEFAULT_FINE_AMOUNT=10000
+   FIREBASE_PROJECT_ID=labsync-b6934
+   ```
+3. Pastikan file **Service Account JSON** Firebase Admin SDK sudah diletakkan di dalam folder `local-notification-backend/`.
 
-### 3. Menjalankan di Smartphone (Expo Go)
-```bash
+### 3. Konfigurasi Frontend (`.env.local` di root `LabSync`)
+Salin `.env.example` menjadi **`.env.local`**, isi seluruh variabel `EXPO_PUBLIC_FIREBASE_*`, lalu pastikan URL backend lokal memakai `localhost`:
+```env
+EXPO_PUBLIC_PAYMENT_API_URL=http://localhost:4000
+```
+> Menggunakan `http://localhost:4000` membuat Anda **tidak perlu mengubah IP lagi saat berpindah Wi-Fi**: browser Web tetap memakai `localhost:4000`, sedangkan aplikasi mobile (EAS Development Build / Expo Go) otomatis menulis ulang `localhost` menjadi IP LAN laptop dari Metro.
+
+---
+
+## Panduan Menjalankan Aplikasi untuk Demo (2 Terminal)
+
+Pastikan **laptop dan HP Android terhubung ke jaringan Wi-Fi / hotspot yang sama**, dan jalankan **2 terminal sekaligus**:
+
+### Terminal 1 — Backend (Notifikasi + Presensi QR + Geofencing + Midtrans)
+```powershell
+cd "local-notification-backend"
 npm start
-# atau
-npx expo start
 ```
-Scan QR code menggunakan aplikasi **Expo Go** di Android atau kamera di iOS.
+Tunggu hingga muncul log berikut (biarkan terminal ini tetap aktif selama demo):
+```text
+[API SERVER] LAN reachable URL(s): http://<IP_WIFI_LAPTOP>:4000
+[API SERVER] Health check: http://localhost:4000/api/attendance/health
+[READY] Backend is listening for notification & payment events.
+```
 
-### 4. Diagnosa & Validasi Dependensi
-Sebelum melakukan *commit*, jalankan perintah ini untuk memastikan tidak ada konflik pustaka:
-```bash
-npx expo-doctor
+### Terminal 2 — Frontend Expo
+```powershell
+npx expo start -c
 ```
+- Tekan **`w`** jika ingin membuka tampilan Web di browser (`http://localhost:8081`).
+- Pada HP Android, buka **LabSync (EAS Development Build)** pada jaringan Wi-Fi yang sama.
 
 ---
 
-## 🌿 Aturan Git Branching Tim Programmer
+## Command Tambahan & Troubleshooting Cepat
 
-Agar pengerjaan tidak saling bentrok (*merge conflict*), setiap programmer bekerja di cabang (*branch*) masing-masing:
-
-- **ARON SORIMUDA JOHANES PASARIBU**:
-  - `feat/aron-state-mock` : Pengerjaan TASK-01 (Mock data & Central Context Store)
-  - `feat/aron-app-shell` : Pengerjaan TASK-02 (Header, Role Switcher & Persona Selector)
-- **ADELIA CLEARESTA**:
-  - `feat/adelia-student-module` : Pengerjaan TASK-04 (Jadwal Praktikan, Modal Presensi & Riwayat Kehadiran)
-- **WIPIN SAPUTRA POH**:
-  - `feat/wipin-assistant-module` : Pengerjaan TASK-03 (Sesi Asisten, Buka/Tutup Sesi & Rekapitulasi)
-  - `feat/wipin-ui-components` : Pengerjaan TASK-05 (Modal, Empty State & Polish Flexbox)
-
-Semua pull request wajib dicek terhadap checklist pada [TASK_BREAKDOWN_DEVELOPER.md](file:///d:/PPK/LabSync/docs/TASK_BREAKDOWN_DEVELOPER.md).
+- **Cek status backend hidup/sehat (buka di browser):**
+  `http://localhost:4000/api/attendance/health` -> harus mengembalikan `{"ok":true,"service":"labsync-attendance","status":"UP",...}`.
+- **Jika Port 4000 bentrok / nyangkut (`EADDRINUSE`):**
+  ```powershell
+  Get-NetTCPConnection -LocalPort 4000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+  ```
+- **Rebuild APK EAS terbaru (wajib 1x bila native module baru seperti `expo-camera` belum ada di APK HP):**
+  ```powershell
+  npx eas-cli@latest build --platform android --profile development
+  ```
+- **Jalankan automated tests & typecheck:**
+  ```powershell
+  npx tsc --noEmit
+  npx expo lint
+  npm --prefix local-notification-backend test
+  ```
 
 ---
 
-## 👥 Tim Proyek
-- **Project Manager**: Naufal Dwi Yusmawan
-- **Tim Programmer**:
-  1. **ADELIA CLEARESTA** (PIC: Modul Praktikan & Presensi)
-  2. **ARON SORIMUDA JOHANES PASARIBU** (PIC: State Architecture & Shell Navigasi)
-  3. **WIPIN SAPUTRA POH** (PIC: Modul Asisten & Rekapitulasi)
-- **Mata Kuliah**: Pemrograman Perangkat Bergerak / Komputer (PPK)
+## Urutan Checklist Demo End-to-End
+
+1. Pastikan **Terminal 1 (`local-notification-backend`)** sudah status `[READY]` **sebelum** menekan tombol apa pun agar push notification & endpoint QR langsung aktif.
+2. **Akun Aslab:** Buka Manajemen Laboratorium → verifikasi titik koordinat GPS (`Latitude`, `Longitude`), pratinjau peta geofence, dan `Radius Presensi` (mis. `50` meter).
+3. **Akun Asprak (Web / HP 1):** Login → pilih sesi praktikum (`PENDING`/`ACTIVE`) → klik sesi → QR Code dinamis, kode manual 6 digit, dan daftar **Belum Hadir** tampil; push notification otomatis dikirim ke kelas target.
+4. **Akun Praktikan (HP 2):**
+   - Pastikan **GPS** dan izin **Kamera & Lokasi** aktif.
+   - Buka notifikasi atau klik **`Catat Presensi (Scan QR)`** / **`Gunakan Kode Presensi 6 Digit`**.
+   - Di dalam radius lab: tampil banner hijau **`STATUS: LOKASI TERVERIFIKASI`** → klik **`LANJUTKAN PRESENSI`** → status langsung muncul di monitoring Asprak.
+   - Di luar radius lab: presensi ditolak dengan tampilan **`Anda Belum Berada di Area Laboratorium`**.
+5. **Izin & Pembayaran Denda:**
+   - Ajukan izin pada tab **Perizinan** (klasifikasi sentimen offline berjalan otomatis) → Asprak Terima/Tolak → push notification keputusan masuk ke HP praktikan.
+   - Presensi melewati grace period menghasilkan tagihan denda `UNPAID` yang dapat dibayar melalui **Midtrans Sandbox** pada tab **Denda**.
+
+---
+
+## Dokumentasi Terkait
+- [Laporan Implementasi Geofencing & QR Attendance](docs/ATTENDANCE_GEOFENCING_REPORT.md)
+- [Laporan Pengujian & Audit Keamanan QR Attendance](docs/LABSYNC_QR_ATTENDANCE_SECURITY_TEST_REPORT.md)
+- [Arsitektur Alur QR Attendance](docs/ATTENDANCE_QR_FLOW.md)
+- [Firestore Security Rules](firestore.rules)
