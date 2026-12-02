@@ -173,7 +173,7 @@ export const requestNotificationPermission = async (): Promise<PermissionCheckRe
         name: 'Notifikasi LabSync',
         importance: AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#2563EB',
+        lightColor: '#FC75B4',
         lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
         bypassDnd: false,
         enableLights: true,

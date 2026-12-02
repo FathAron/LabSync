@@ -85,7 +85,7 @@ export default function LoginScreen() {
             </Pressable>
 
             <View style={styles.brandChip}>
-              <Ionicons name="flask-outline" size={14} color={colors.primary} />
+              <Ionicons name="flask-outline" size={14} color={colors.primaryDark} />
               <Text style={styles.brandChipText}>LabSync</Text>
             </View>
           </View>
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   brandChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.primaryDark,
   },
   headingBlock: {
     gap: 4,

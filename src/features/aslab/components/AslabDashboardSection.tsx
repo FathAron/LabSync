@@ -556,15 +556,15 @@ const styles = StyleSheet.create({
   },
   metricLab: {
     backgroundColor: colors.tealSoft,
-    borderColor: '#99F6E4',
+    borderColor: colors.sage,
   },
   metricStudent: {
     backgroundColor: colors.accentSoft,
-    borderColor: '#BFDBFE',
+    borderColor: colors.sage,
   },
   metricAsprak: {
     backgroundColor: colors.primarySoft,
-    borderColor: '#CBD5E1',
+    borderColor: colors.primaryMuted,
   },
   metricValue: {
     fontSize: 22,
