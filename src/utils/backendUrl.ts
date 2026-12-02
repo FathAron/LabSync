@@ -1,8 +1,18 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { extractLanHostFromUri, rewriteLocalhostUrl } from './urlRewrite';
+import {
+  buildBackendUrlCandidates,
+  extractLanHostFromUri,
+  isPrivateLanIpv4,
+  rewriteLocalhostUrl,
+} from './urlRewrite';
 
-export { extractLanHostFromUri, rewriteLocalhostUrl };
+export {
+  buildBackendUrlCandidates,
+  extractLanHostFromUri,
+  isPrivateLanIpv4,
+  rewriteLocalhostUrl,
+};
 
 const extractMetroHostIp = (): string => {
   const hostUri =
@@ -14,15 +24,42 @@ const extractMetroHostIp = (): string => {
   return extractLanHostFromUri(hostUri);
 };
 
+const extractWebHostname = (): string => {
+  if (Platform.OS !== 'web') return '';
+  try {
+    if (typeof window !== 'undefined' && window.location?.hostname) {
+      return String(window.location.hostname).trim();
+    }
+  } catch {
+    // Abaikan jika tidak ada DOM window
+  }
+  return '';
+};
+
 /**
- * Menyelaraskan URL backend lokal agar tetap dapat dijangkau oleh Expo Go di Android/iOS.
- * Ketika `localhost` / `127.0.0.1` dipakai pada perangkat fisik, hostname otomatis diganti ke IP LAN Metro host.
+ * Menyelaraskan URL backend lokal agar tetap dapat dijangkau dari Expo Go, Development Build, maupun Web browser.
  */
 export const resolveBackendBaseUrl = (
   preferredRaw?: string,
   fallbackRaw?: string
 ): string => {
   const raw = String(preferredRaw || fallbackRaw || '').trim();
-  const lanHost = Platform.OS !== 'web' ? extractMetroHostIp() : '';
-  return rewriteLocalhostUrl(raw, lanHost, Platform.OS === 'web');
+  const isWeb = Platform.OS === 'web';
+  const lanHost = !isWeb ? extractMetroHostIp() : '';
+  const webHost = extractWebHostname();
+  return rewriteLocalhostUrl(raw, lanHost, isWeb, webHost);
+};
+
+/**
+ * Mengembalikan daftar kandidat URL backend untuk fallback koneksi bila IP LAN berubah.
+ */
+export const resolveBackendBaseUrlCandidates = (
+  preferredRaw?: string,
+  fallbackRaw?: string
+): string[] => {
+  const raw = String(preferredRaw || fallbackRaw || '').trim();
+  const isWeb = Platform.OS === 'web';
+  const lanHost = !isWeb ? extractMetroHostIp() : '';
+  const webHost = extractWebHostname();
+  return buildBackendUrlCandidates(raw, lanHost, isWeb, webHost);
 };

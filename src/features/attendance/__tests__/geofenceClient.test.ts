@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { extractLanHostFromUri, rewriteLocalhostUrl } from '../../../utils/urlRewrite';
+import {
+  buildBackendUrlCandidates,
+  extractLanHostFromUri,
+  isPrivateLanIpv4,
+  rewriteLocalhostUrl,
+} from '../../../utils/urlRewrite';
 import {
   issueFromAttendanceApiError,
   issueFromLocationFailure,
@@ -15,9 +20,13 @@ describe('Expo Go Backend URL Resolver (urlRewrite)', () => {
     assert.equal(extractLanHostFromUri('127.0.0.1:8081'), '');
     assert.equal(extractLanHostFromUri('abcd.anonymous.exp.direct:80'), '');
     assert.equal(extractLanHostFromUri(''), '');
+    assert.equal(isPrivateLanIpv4('192.168.18.5'), true);
+    assert.equal(isPrivateLanIpv4('10.137.137.213'), true);
+    assert.equal(isPrivateLanIpv4('172.20.1.5'), true);
+    assert.equal(isPrivateLanIpv4('8.8.8.8'), false);
   });
 
-  it('mengganti localhost/127.0.0.1 menjadi IP LAN Metro pada perangkat mobile', () => {
+  it('mengganti localhost/127.0.0.1 maupun IP LAN privat lama menjadi IP LAN Metro aktif di mobile', () => {
     assert.equal(
       rewriteLocalhostUrl('http://localhost:4000/api/attendance', '192.168.1.42', false),
       'http://192.168.1.42:4000'
@@ -27,12 +36,16 @@ describe('Expo Go Backend URL Resolver (urlRewrite)', () => {
       'http://192.168.1.42:5050'
     );
     assert.equal(
+      rewriteLocalhostUrl('http://192.168.18.5:4000', '10.137.137.213', false),
+      'http://10.137.137.213:4000'
+    );
+    assert.equal(
       rewriteLocalhostUrl(undefined, '192.168.1.42', false),
       'http://192.168.1.42:4000'
     );
   });
 
-  it('mempertahankan URL remote & tidak mengubah localhost saat berjalan di Web', () => {
+  it('mempertahankan URL remote & menyelesaikan stale LAN IP saat browser Web berjalan di localhost', () => {
     assert.equal(
       rewriteLocalhostUrl(
         'https://api.labsync.campus.ac.id/api/attendance/',
@@ -42,8 +55,25 @@ describe('Expo Go Backend URL Resolver (urlRewrite)', () => {
       'https://api.labsync.campus.ac.id'
     );
     assert.equal(
+      rewriteLocalhostUrl(
+        'https://api.labsync.campus.ac.id',
+        '192.168.1.42',
+        true,
+        'localhost'
+      ),
+      'https://api.labsync.campus.ac.id'
+    );
+    assert.equal(
       rewriteLocalhostUrl('http://localhost:4000', '192.168.1.42', true),
       'http://localhost:4000'
+    );
+    assert.equal(
+      rewriteLocalhostUrl('http://192.168.18.5:4000', '', true, 'localhost'),
+      'http://localhost:4000'
+    );
+    assert.deepEqual(
+      buildBackendUrlCandidates('http://192.168.18.5:4000', '', true, 'localhost'),
+      ['http://localhost:4000', 'http://192.168.18.5:4000']
     );
     assert.equal(rewriteLocalhostUrl('', '192.168.1.42', true), '');
   });

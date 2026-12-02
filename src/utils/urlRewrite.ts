@@ -1,6 +1,21 @@
 export const DEFAULT_LOCAL_BACKEND_PORT = 4000;
 
 /**
+ * Mengembalikan `true` bila hostname merupakan IPv4 privat RFC1918 (10.x, 192.168.x, 172.16-31.x).
+ */
+export const isPrivateLanIpv4 = (host: string): boolean => {
+  const clean = String(host || '').trim();
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
+  const match172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(clean);
+  if (match172) {
+    const secondOctet = Number(match172[1]);
+    return secondOctet >= 16 && secondOctet <= 31;
+  }
+  return false;
+};
+
+/**
  * Mengekstrak hostname IP LAN dari `hostUri` atau `debuggerHost` milik Metro/Expo Go.
  * Mengabaikan `localhost`, `127.0.0.1`, serta domain tunnel `.exp.direct`.
  */
@@ -22,14 +37,29 @@ export const extractLanHostFromUri = (hostUri: string | null | undefined): strin
   return hostPart;
 };
 
+const parseHostAndPort = (
+  url: string
+): { protocol: string; hostname: string; port: string } | null => {
+  const match = /^(https?):\/\/([^/:?#]+)(?::(\d+))?$/i.exec(url);
+  if (!match) return null;
+  return {
+    protocol: match[1].toLowerCase(),
+    hostname: match[2],
+    port: match[3] || String(DEFAULT_LOCAL_BACKEND_PORT),
+  };
+};
+
 /**
- * Menyelaraskan URL backend lokal (`localhost` / `127.0.0.1` atau kosong) ke IP LAN host
- * ketika berjalan di Expo Go non-web agar permintaan HTTP dari perangkat Android/iOS berhasil.
+ * Menyelaraskan URL backend lokal agar tetap dapat dijangkau baik di Expo Go/Dev Client maupun Web:
+ * - Non-web (`lanHost` dari Metro): menulis ulang `localhost`/`127.0.0.1` DAN IP LAN privat lama yang berbeda menjadi `lanHost`.
+ * - Web dengan `webHostname` lokal (`localhost`/`127.0.0.1` atau IP LAN aktif): menulis ulang IP LAN privat lama menjadi `webHostname`.
+ * - URL publik/HTTPS remote (mis. `https://api.labsync.campus.ac.id`) tidak pernah diubah.
  */
 export const rewriteLocalhostUrl = (
   rawUrl: string | undefined,
   lanHost: string,
-  isWeb: boolean
+  isWeb: boolean,
+  webHostname?: string
 ): string => {
   const raw = String(rawUrl || '')
     .trim()
@@ -37,18 +67,73 @@ export const rewriteLocalhostUrl = (
     .replace(/\/api\/(attendance|payments)$/i, '');
 
   const effectiveLanHost = !isWeb ? String(lanHost || '').trim() : '';
+  const cleanWebHost = isWeb ? String(webHostname || '').trim() : '';
 
   if (!raw) {
-    return effectiveLanHost
-      ? `http://${effectiveLanHost}:${DEFAULT_LOCAL_BACKEND_PORT}`
-      : '';
+    if (effectiveLanHost) {
+      return `http://${effectiveLanHost}:${DEFAULT_LOCAL_BACKEND_PORT}`;
+    }
+    if (cleanWebHost && (cleanWebHost === 'localhost' || cleanWebHost === '127.0.0.1' || isPrivateLanIpv4(cleanWebHost))) {
+      return `http://${cleanWebHost}:${DEFAULT_LOCAL_BACKEND_PORT}`;
+    }
+    return '';
   }
 
-  if (effectiveLanHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw)) {
-    const portMatch = /:(\d+)$/.exec(raw);
-    const port = portMatch ? portMatch[1] : String(DEFAULT_LOCAL_BACKEND_PORT);
-    return `http://${effectiveLanHost}:${port}`;
+  const parsed = parseHostAndPort(raw);
+  if (!parsed) {
+    return raw;
+  }
+
+  const isLocalLoopback =
+    parsed.hostname.toLowerCase() === 'localhost' || parsed.hostname === '127.0.0.1';
+  const isStalePrivateLan = isPrivateLanIpv4(parsed.hostname);
+
+  if (effectiveLanHost && (isLocalLoopback || (isStalePrivateLan && parsed.hostname !== effectiveLanHost))) {
+    return `http://${effectiveLanHost}:${parsed.port}`;
+  }
+
+  if (
+    cleanWebHost &&
+    (cleanWebHost === 'localhost' || cleanWebHost === '127.0.0.1' || isPrivateLanIpv4(cleanWebHost)) &&
+    isStalePrivateLan &&
+    parsed.hostname !== cleanWebHost
+  ) {
+    return `http://${cleanWebHost}:${parsed.port}`;
   }
 
   return raw;
+};
+
+/**
+ * Menghasilkan daftar URL kandidat terurut (utama + fallback) untuk ketahanan koneksi bila IP LAN berganti.
+ */
+export const buildBackendUrlCandidates = (
+  rawUrl: string | undefined,
+  lanHost: string,
+  isWeb: boolean,
+  webHostname?: string
+): string[] => {
+  const primary = rewriteLocalhostUrl(rawUrl, lanHost, isWeb, webHostname);
+  const rawNormalized = String(rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api\/(attendance|payments)$/i, '');
+
+  const candidates = new Set<string>();
+  if (primary) candidates.add(primary);
+
+  if (isWeb) {
+    const cleanWebHost = String(webHostname || '').trim();
+    const parsedPrimary = parseHostAndPort(primary || rawNormalized);
+    const port = parsedPrimary?.port || String(DEFAULT_LOCAL_BACKEND_PORT);
+    if (cleanWebHost && (cleanWebHost === 'localhost' || cleanWebHost === '127.0.0.1')) {
+      candidates.add(`http://${cleanWebHost}:${port}`);
+    }
+  }
+
+  if (rawNormalized && (isPrivateLanIpv4(parseHostAndPort(rawNormalized)?.hostname || '') || /^https?:/i.test(rawNormalized))) {
+    candidates.add(rawNormalized);
+  }
+
+  return Array.from(candidates);
 };

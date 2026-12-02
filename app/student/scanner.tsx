@@ -347,6 +347,13 @@ export default function StudentQrScannerScreen() {
         });
 
         if (!verifyRes.ok || !verifyRes.data) {
+          if (verifyRes.errorCode === 'NETWORK_ERROR') {
+            setGeofenceIssue(null);
+            setScanError(
+              'Presensi sementara tidak tersedia. Silakan hubungi Asprak.'
+            );
+            return;
+          }
           const geoErr = issueFromAttendanceApiError(verifyRes);
           if (geoErr) {
             setGeofenceIssue(geoErr);
@@ -425,6 +432,12 @@ export default function StudentQrScannerScreen() {
 
       if (!res.ok || !res.data) {
         setVerifiedChallenge(null);
+        if (res.errorCode === 'NETWORK_ERROR') {
+          const msg = 'Presensi sementara tidak tersedia. Silakan hubungi Asprak.';
+          showToast(msg, 'error');
+          setScanError(msg);
+          return;
+        }
         const geoErr = issueFromAttendanceApiError(res);
         if (geoErr) {
           setGeofenceIssue(geoErr);

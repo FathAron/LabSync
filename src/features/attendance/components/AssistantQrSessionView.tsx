@@ -414,27 +414,35 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
             </AppCard>
           ) : null}
 
-          {/* Error Notice */}
+          {/* Error / Unavailable Notice */}
           {errorMsg ? (
             <AppCard padding="md" style={styles.errorCard}>
               <View style={styles.errorRow}>
                 <Ionicons name="alert-circle-outline" size={20} color={colors.danger} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
+                <View style={styles.unavailableCopy}>
+                  <Text style={styles.unavailableTitle}>
+                    {challenge
+                      ? 'Pembaruan QR Mengalami Kendala'
+                      : 'Presensi Belum Tersedia — QR & Kode Manual Belum Diterbitkan'}
+                  </Text>
+                  <Text style={styles.errorText}>{errorMsg}</Text>
+                </View>
               </View>
               <AppButton
                 label="Coba Muat Ulang QR"
                 variant="secondary"
                 size="sm"
                 icon="refresh-outline"
+                loading={loading}
                 onPress={() => {
-                  void fetchChallenge({ startSession: liveSession?.status === 'PENDING' });
+                  void fetchChallenge({ startSession: liveSession?.status !== 'ACTIVE' });
                 }}
               />
             </AppCard>
           ) : null}
 
-          {/* Main Grid: QR + Manual Code */}
-          {!isClosed ? (
+          {/* Main Grid: hanya tampil saat loading awal atau QR/kode manual benar-benar sudah diterbitkan */}
+          {!isClosed && (loading || Boolean(challenge)) ? (
             <View style={[styles.qrGrid, width >= 780 && styles.qrGridWide]}>
               {/* QR Code Projection Card */}
               <AppCard padding="lg" style={[styles.qrCard, width >= 780 && styles.flexCol]}>
@@ -774,8 +782,8 @@ const styles = StyleSheet.create({
   },
   classPillText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: colors.primary,
+    fontWeight: '700',
+    color: colors.primaryDark,
   },
   meetingTag: {
     fontSize: 12,
@@ -819,11 +827,19 @@ const styles = StyleSheet.create({
   },
   errorRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
-  errorText: {
+  unavailableCopy: {
     flex: 1,
+    gap: 2,
+  },
+  unavailableTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.dangerDark,
+  },
+  errorText: {
     fontSize: 13,
     color: colors.dangerDark,
     fontWeight: '500',
@@ -854,7 +870,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.7,
-    color: colors.primary,
+    color: colors.primaryDark,
   },
   cardCaption: {
     fontSize: 12,
