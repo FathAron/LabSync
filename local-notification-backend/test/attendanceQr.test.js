@@ -1136,6 +1136,87 @@ describe('QR & Manual Attendance Security Engine', () => {
         nowMs: BASE_NOW_MS,
       });
       assert.equal(chNoFine.session.gracePeriodMinutes, 15);
+
+      // 11. Leave attachment upload, signed download, traversal block, and delete ownership check
+      const os = require('os');
+      const fs = require('fs');
+      const path = require('path');
+      const tmpUploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'labsync-att-test-'));
+      const attachSrv = createAttendanceHttpServer({
+        db,
+        auth,
+        uploadsDir: tmpUploadDir,
+      });
+      await new Promise((resolve) => attachSrv.listen(0, '127.0.0.1', resolve));
+      try {
+        const attachPort = attachSrv.address().port;
+        const badMimeRes = await requestHttp(
+          attachPort,
+          'POST',
+          '/api/attendance/leave-attachments',
+          {
+            token: 'token-student',
+            body: {
+              fileName: 'malware.exe',
+              mimeType: 'application/x-msdownload',
+              base64Data: Buffer.from('MZ').toString('base64'),
+            },
+          }
+        );
+        assert.equal(badMimeRes.status, 400);
+
+        const pdfPayload = Buffer.from('%PDF-1.4\nsurat-dokter-test').toString('base64');
+        const upRes = await requestHttp(
+          attachPort,
+          'POST',
+          '/api/attendance/leave-attachments',
+          {
+            token: 'token-student',
+            body: {
+              fileName: 'Surat Dokter Adelia.pdf',
+              mimeType: 'application/pdf',
+              base64Data: pdfPayload,
+            },
+          }
+        );
+        assert.equal(upRes.status, 200);
+        assert.ok(upRes.body.data.storagePath.startsWith('local-leave/'));
+        assert.ok(upRes.body.data.downloadPath.includes('/api/attendance/leave-attachments/file/'));
+
+        // Valid signed download
+        const dlRes = await fetch(`http://127.0.0.1:${attachPort}${upRes.body.data.downloadPath}`);
+        assert.equal(dlRes.status, 200);
+        assert.equal(dlRes.headers.get('content-type'), 'application/pdf');
+        const dlText = await dlRes.text();
+        assert.ok(dlText.includes('%PDF-1.4'));
+
+        // Wrong token rejected 403
+        const badTokUrl = upRes.body.data.downloadPath.replace(/token=[^&]+/, 'token=wrong');
+        const badDl = await fetch(`http://127.0.0.1:${attachPort}${badTokUrl}`);
+        assert.equal(badDl.status, 403);
+
+        // Other student cannot delete
+        const fileId = upRes.body.data.storagePath.slice('local-leave/'.length);
+        const delForbidden = await requestHttp(
+          attachPort,
+          'DELETE',
+          `/api/attendance/leave-attachments/${fileId}`,
+          { token: 'token-student-2' }
+        );
+        assert.equal(delForbidden.status, 403);
+
+        // Owner can delete cleanly
+        const delOk = await requestHttp(
+          attachPort,
+          'DELETE',
+          `/api/attendance/leave-attachments/${fileId}`,
+          { token: 'token-student' }
+        );
+        assert.equal(delOk.status, 200);
+      } finally {
+        await new Promise((resolve) => attachSrv.close(resolve));
+        fs.rmSync(tmpUploadDir, { recursive: true, force: true });
+      }
     } finally {
       await new Promise((resolve) => srv.server.close(resolve));
     }

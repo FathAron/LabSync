@@ -47,6 +47,7 @@ backend-ai/.env
 # Local notification backend credentials
 local-notification-backend/.env
 local-notification-backend/*.log
+local-notification-backend/uploads/
 
 # Local reference data (private academic files - never commit)
 local-reference-data/
