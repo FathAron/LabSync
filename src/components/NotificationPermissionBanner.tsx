@@ -197,10 +197,10 @@ export const NotificationPermissionBanner = ({
             style={[styles.primaryBtn, loading && styles.btnDisabled]}
           >
             {loading ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={colors.primaryText} />
             ) : (
               <>
-                <Ionicons name="notifications" size={14} color="#FFFFFF" />
+                <Ionicons name="notifications" size={14} color={colors.primaryText} />
                 <Text style={styles.primaryBtnText}>
                   {status === 'permanently_denied'
                     ? 'Buka Pengaturan HP'
@@ -242,9 +242,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.sageSoft,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.sage,
     borderRadius: radius.lg,
     padding: spacing.md,
   },
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   secondaryBtn: {
     paddingHorizontal: 12,

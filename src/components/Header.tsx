@@ -60,7 +60,7 @@ export const Header = () => {
             {/* Brand Logo & App Name */}
             <View style={styles.brandGroup}>
               <View style={styles.logoBadge}>
-                <Ionicons name="flask-outline" size={18} color="#FFFFFF" />
+                <Ionicons name="flask-outline" size={18} color={colors.primaryText} />
               </View>
               <View style={styles.brandTextWrap}>
                 <View style={styles.brandTitleRow}>
@@ -315,7 +315,7 @@ const styles = StyleSheet.create({
     borderColor: colors.surface,
   },
   bellBadgeText: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
     fontSize: 9,
     fontWeight: '800',
   },

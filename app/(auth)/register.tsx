@@ -130,7 +130,7 @@ export default function RegisterScreen() {
             </Pressable>
 
             <View style={styles.brandChip}>
-              <Ionicons name="flask-outline" size={14} color={colors.primary} />
+              <Ionicons name="flask-outline" size={14} color={colors.primaryDark} />
               <Text style={styles.brandChipText}>LabSync</Text>
             </View>
           </View>
@@ -170,7 +170,7 @@ export default function RegisterScreen() {
                   <Ionicons
                     name="school-outline"
                     size={16}
-                    color={role === 'student' ? '#FFFFFF' : colors.textSecondary}
+                    color={role === 'student' ? colors.primaryText : colors.textSecondary}
                   />
                   <Text
                     style={[
@@ -198,7 +198,7 @@ export default function RegisterScreen() {
                   <Ionicons
                     name="shield-checkmark-outline"
                     size={16}
-                    color={role === 'assistant' ? '#FFFFFF' : colors.textSecondary}
+                    color={role === 'assistant' ? colors.primaryText : colors.textSecondary}
                   />
                   <Text
                     style={[
@@ -467,7 +467,7 @@ const styles = StyleSheet.create({
   brandChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.primaryDark,
   },
   headingBlock: {
     gap: 4,
@@ -538,7 +538,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   roleChipTextActive: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   subRoleChip: {
     flex: 1,

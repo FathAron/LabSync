@@ -34,7 +34,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   value,
   size = 240,
   quietZoneModules = 3,
-  fgColor = '#091A30',
+  fgColor = '#2C2718',
   bgColor = '#FFFFFF',
   style,
 }) => {

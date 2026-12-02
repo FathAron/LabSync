@@ -675,7 +675,7 @@ const styles = StyleSheet.create({
   },
   itemCardUnread: {
     backgroundColor: colors.accentSoft,
-    borderColor: '#BFDBFE',
+    borderColor: colors.sage,
   },
   itemDot: {
     width: 9,

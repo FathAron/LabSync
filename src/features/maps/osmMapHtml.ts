@@ -26,7 +26,7 @@ export const buildOsmMapHtml = (
       padding: 0;
       width: 100%;
       height: 100%;
-      background: #F8FAFC;
+      background: #F5EFEB;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
     .lab-pin-wrap {
@@ -58,22 +58,22 @@ export const buildOsmMapHtml = (
       width: 16px;
       height: 16px;
       border-radius: 50%;
-      background: #0F2744;
+      background: #2C2718;
       border: 3px solid #FFFFFF;
-      box-shadow: 0 0 0 6px rgba(15, 39, 68, 0.24);
+      box-shadow: 0 0 0 6px rgba(44, 39, 24, 0.24);
     }
     .leaflet-tooltip.lab-tooltip {
-      background: #0F2744;
-      color: #FFFFFF;
+      background: #2C2718;
+      color: #FFFDF9;
       border: none;
       border-radius: 8px;
       padding: 4px 8px;
       font-size: 11px;
       font-weight: 700;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+      box-shadow: 0 4px 12px rgba(44, 39, 24, 0.28);
     }
     .leaflet-tooltip-top.lab-tooltip::before {
-      border-top-color: #0F2744;
+      border-top-color: #2C2718;
     }
     .leaflet-control-attribution {
       font-size: 9px !important;
@@ -188,10 +188,10 @@ export const buildOsmMapHtml = (
           var isSelected = lab.id === selectedId;
           var hasOngoing = Boolean(lab.hasOngoing);
           var pinColor = isSelected
-            ? '#2563EB'
+            ? '#D94C8F'
             : hasOngoing
-            ? '#059669'
-            : '#0D9488';
+            ? '#4E7A55'
+            : '#8EB694';
 
           if (isValidCoord(circleLat, circleLng)) {
             L.circle([circleLat, circleLng], {
@@ -253,10 +253,10 @@ export const buildOsmMapHtml = (
           if (typeof u.accuracy === 'number' && u.accuracy > 0) {
             L.circle([u.latitude, u.longitude], {
               radius: Math.min(u.accuracy, 200),
-              color: '#0F2744',
+              color: '#474329',
               weight: 1.5,
-              fillColor: '#0891B2',
-              fillOpacity: 0.14
+              fillColor: '#8EB694',
+              fillOpacity: 0.16
             }).addTo(userLayer);
           }
 

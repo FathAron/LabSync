@@ -576,12 +576,12 @@ const BulkInsertModal = ({
             ]}
           >
             {busy ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={colors.primaryText} />
             ) : (
               <Ionicons
                 name="cloud-upload-outline"
                 size={17}
-                color="#FFFFFF"
+                color={colors.primaryText}
               />
             )}
 
@@ -617,7 +617,7 @@ const BulkInsertModal = ({
                 <Ionicons
                   name={option.icon}
                   size={17}
-                  color={active ? '#FFFFFF' : colors.textSecondary}
+                  color={active ? colors.primaryText : colors.textSecondary}
                 />
                 <Text
                   style={[
@@ -735,7 +735,7 @@ const BulkInsertModal = ({
             <Ionicons
               name="document-attach-outline"
               size={17}
-              color="#FFFFFF"
+              color={colors.primaryText}
             />
             <Text style={styles.primaryButtonText}>
               Unggah CSV
@@ -936,7 +936,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   modeButtonTextActive: {
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   infoBox: {
     flexDirection: 'row',
@@ -1045,7 +1045,7 @@ const styles = StyleSheet.create({
   primaryButtonText: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   disabledButton: {
     opacity: 0.45,

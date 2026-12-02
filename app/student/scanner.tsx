@@ -708,10 +708,10 @@ const styles = StyleSheet.create({
     right: 12,
     height: 2.5,
     borderRadius: 2,
-    backgroundColor: '#60A5FA',
+    backgroundColor: '#FC75B4',
   },
   instructionText: {
-    color: '#F8FAFC',
+    color: '#FFFDF9',
     fontSize: 13,
     fontWeight: '500',
     textAlign: 'center',

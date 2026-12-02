@@ -141,7 +141,7 @@ const SessionCard = ({
               <Ionicons
                 name="qr-code-outline"
                 size={18}
-                color="#FFFFFF"
+                color={colors.primaryText}
                 style={styles.btnIcon}
               />
             ) : null}
@@ -164,7 +164,7 @@ const SessionCard = ({
                 pressed && styles.buttonPressed,
               ]}
             >
-              <Ionicons name="keypad-outline" size={15} color={colors.primary} />
+              <Ionicons name="keypad-outline" size={15} color={colors.primaryDark} />
               <Text style={styles.manualLinkText}>Gunakan Kode Presensi 6 Digit</Text>
             </Pressable>
           ) : null}
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.primaryText,
     textAlign: 'center',
   },
   buttonTextDisabled: {
@@ -308,8 +308,8 @@ const styles = StyleSheet.create({
   },
   manualLinkText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
+    fontWeight: '700',
+    color: colors.primaryDark,
   },
   attendedBox: {
     marginTop: spacing.md,
