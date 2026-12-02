@@ -318,6 +318,7 @@ const handleApprovedLeaveExemption = async ({ db, leaveData }) => {
 module.exports = {
   DEFAULT_GRACE_PERIOD_MINUTES,
   DEFAULT_FINE_AMOUNT,
+  resolveDefaultFineAmount,
   parseJakartaSessionStartMs,
   evaluatePunctuality,
   processAttendanceForFine,

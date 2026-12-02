@@ -90,6 +90,18 @@ const mapMidtransStatus = (transactionStatus, fraudStatus) => {
   return { paymentStatus: 'pending', invoiceStatus: 'PENDING' };
 };
 
+const generateMidtransOrderId = (invoiceId) => {
+  const shortHash = crypto
+    .createHash('sha256')
+    .update(String(invoiceId || ''))
+    .digest('hex')
+    .slice(0, 8);
+  const tsPart = Date.now().toString(36);
+  const randPart = crypto.randomBytes(3).toString('hex');
+  // Midtrans membatasi order_id maksimal 50 karakter
+  return `LS-${shortHash}-${tsPart}-${randPart}`.slice(0, 50);
+};
+
 const getMidtransServerKey = () =>
   String(process.env.MIDTRANS_SERVER_KEY || '').trim();
 
@@ -355,7 +367,7 @@ const createPaymentHttpServer = ({
           return;
         }
 
-        const orderId = `LABSYNC-${invoiceId}-${Date.now()}`;
+        const orderId = generateMidtransOrderId(invoiceId);
         const authBasic = Buffer.from(`${serverKey}:`).toString('base64');
 
         const snapResponse = await fetch(MIDTRANS_SANDBOX_SNAP_URL, {
@@ -372,7 +384,7 @@ const createPaymentHttpServer = ({
             },
             item_details: [
               {
-                id: invoiceId,
+                id: String(invoiceId).slice(0, 50),
                 price: amount,
                 quantity: 1,
                 name: String(
@@ -381,7 +393,7 @@ const createPaymentHttpServer = ({
               },
             ],
             customer_details: {
-              first_name: String(invoice.studentName || 'Praktikan'),
+              first_name: String(invoice.studentName || 'Praktikan').slice(0, 50),
               email: decoded.email || undefined,
             },
           }),
@@ -604,6 +616,7 @@ const createPaymentHttpServer = ({
 };
 
 module.exports = {
+  generateMidtransOrderId,
   verifyMidtransSignature,
   mapMidtransStatus,
   applyTransactionUpdateIdempotent,

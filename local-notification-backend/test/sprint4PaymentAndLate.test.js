@@ -9,11 +9,23 @@ const {
   handleApprovedLeaveExemption,
 } = require('../lateDetectionEngine');
 const {
+  generateMidtransOrderId,
   verifyMidtransSignature,
   mapMidtransStatus,
   applyTransactionUpdateIdempotent,
   createPaymentHttpServer,
 } = require('../paymentServer');
+
+test('generateMidtransOrderId stays within Midtrans 50-char limit even for long Firestore invoiceIds', () => {
+  const longInvoiceId = 'Cw4PVUJk0UPy0GgQa9Ih_1lzrUS1AAbOaf1U9AJF83Z0oIjX2_extra_suffix';
+  const orderA = generateMidtransOrderId(longInvoiceId);
+  const orderB = generateMidtransOrderId(longInvoiceId);
+
+  assert.ok(orderA.startsWith('LS-'));
+  assert.ok(orderA.length <= 50, `Expected <= 50 chars, got ${orderA.length}`);
+  assert.ok(orderB.length <= 50, `Expected <= 50 chars, got ${orderB.length}`);
+  assert.notEqual(orderA, orderB);
+});
 
 test('parseJakartaSessionStartMs converts Asia/Jakarta (+07:00) to UTC epoch accurately', () => {
   const ms = parseJakartaSessionStartMs('2026-11-30', '08:00');

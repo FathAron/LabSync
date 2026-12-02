@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const {
+  DEFAULT_FINE_AMOUNT,
   DEFAULT_GRACE_PERIOD_MINUTES,
   evaluatePunctuality,
   resolveDefaultFineAmount,
@@ -278,7 +279,9 @@ const resolveEffectivePolicy = (sessionData, labData) => {
           Number.isFinite(labData.fineAmount) &&
           labData.fineAmount > 0
         ? Math.round(labData.fineAmount)
-        : resolveDefaultFineAmount();
+        : typeof resolveDefaultFineAmount === 'function'
+          ? resolveDefaultFineAmount()
+          : DEFAULT_FINE_AMOUNT;
 
   return { gracePeriodMinutes, fineAmount };
 };
