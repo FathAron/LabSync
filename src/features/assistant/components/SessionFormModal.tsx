@@ -48,6 +48,7 @@ type Props = {
   laboratories?: Laboratory[];
   existingSessions?: Session[];
   allowedClassCodes?: string[];
+  allowCustomCourse?: boolean;
   onClose: () => void;
   onSubmit: (
     input: CreateSessionInput
@@ -87,6 +88,7 @@ interface SessionFormContentProps {
   laboratories: Laboratory[];
   existingSessions: Session[];
   allowedClassCodes?: string[];
+  allowCustomCourse: boolean;
   onClose: () => void;
   onSubmit: (input: CreateSessionInput) => Promise<ApiResponse<unknown>>;
 }
@@ -97,6 +99,7 @@ const SessionFormContent = ({
   laboratories,
   existingSessions,
   allowedClassCodes,
+  allowCustomCourse,
   onClose,
   onSubmit,
 }: SessionFormContentProps) => {
@@ -169,16 +172,39 @@ const SessionFormContent = ({
     handleDateChange(`${y}-${m}-${d}`);
   };
 
-  // Filtered official courses
+  // Daftar mata praktikum resmi + mata praktikum terdaftar yang dibuat Aslab pada Lab/Kelas
+  const availableCourses = useMemo(() => {
+    const map = new Map<string, { code: string; name: string; groups: readonly string[] }>();
+    OFFICIAL_COURSES.forEach((c) => {
+      map.set(c.code.trim().toUpperCase(), c);
+    });
+    laboratories.forEach((lab) => {
+      const code = lab.courseCode?.trim().toUpperCase();
+      const name = lab.courseName?.trim();
+      if (code && name && !map.has(code)) {
+        map.set(code, { code, name, groups: [] });
+      }
+    });
+    classes.forEach((cls) => {
+      const code = cls.courseCode?.trim().toUpperCase();
+      const name = cls.courseName?.trim();
+      if (code && name && !map.has(code)) {
+        map.set(code, { code, name, groups: [] });
+      }
+    });
+    return Array.from(map.values());
+  }, [classes, laboratories]);
+
+  // Filtered courses
   const filteredCourses = useMemo(() => {
-    if (!courseSearch.trim()) return OFFICIAL_COURSES;
+    if (!courseSearch.trim()) return availableCourses;
     const q = courseSearch.toLowerCase();
-    return OFFICIAL_COURSES.filter(
+    return availableCourses.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q)
     );
-  }, [courseSearch]);
+  }, [availableCourses, courseSearch]);
 
   // Hierarchy for current course
   const hierarchy = useMemo(() => {
@@ -254,7 +280,11 @@ const SessionFormContent = ({
   const validateStep = (stepNumber: number): string | null => {
     switch (stepNumber) {
       case 1:
-        if (!courseName.trim()) return 'Pilih atau masukkan nama mata praktikum.';
+        if (!courseName.trim()) {
+          return allowCustomCourse
+            ? 'Pilih atau masukkan nama mata praktikum.'
+            : 'Pilih salah satu mata praktikum yang tersedia.';
+        }
         if (!courseCode.trim()) return 'Kode mata praktikum tidak boleh kosong.';
         return null;
       case 2: {
@@ -446,7 +476,9 @@ const SessionFormContent = ({
         {currentStep === 1 && (
           <View style={styles.stepBody}>
             <Text style={styles.stepInstruction}>
-              Pilih salah satu dari 7 mata praktikum resmi Informatika UNDIP, atau tambahkan praktikum baru.
+              {allowCustomCourse
+                ? 'Pilih salah satu dari 7 mata praktikum resmi Informatika UNDIP, atau tambahkan praktikum baru.'
+                : 'Pilih salah satu mata praktikum resmi yang tersedia.'}
             </Text>
 
             <View style={styles.searchWrap}>
@@ -495,60 +527,66 @@ const SessionFormContent = ({
                     </View>
                     <Text style={styles.courseNameText}>{c.name}</Text>
                     <Text style={styles.courseDetailText}>
-                      {c.groups.length} Lab Praktikum ({c.groups.map((g) => `Lab. ${g}`).join(', ')})
+                      {c.groups.length > 0
+                        ? `${c.groups.length} Lab Praktikum (${c.groups.map((g) => `Lab. ${g}`).join(', ')})`
+                        : 'Mata praktikum terdaftar'}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
 
-            {/* CUSTOM COURSE ACCORDION */}
-            <Pressable
-              onPress={() => setCustomCourseMode(!customCourseMode)}
-              style={styles.customToggleRow}
-            >
-              <Ionicons
-                name={customCourseMode ? 'remove-circle-outline' : 'add-circle-outline'}
-                size={18}
-                color={colors.primaryDark}
-              />
-              <Text style={styles.customToggleText}>
-                {customCourseMode
-                  ? 'Gunakan Pilihan Mata Praktikum Resmi'
-                  : '+ Input Mata Praktikum Baru (Manual)'}
-              </Text>
-            </Pressable>
+            {/* CUSTOM COURSE ACCORDION (Hanya tersedia untuk Aslab) */}
+            {allowCustomCourse ? (
+              <>
+                <Pressable
+                  onPress={() => setCustomCourseMode(!customCourseMode)}
+                  style={styles.customToggleRow}
+                >
+                  <Ionicons
+                    name={customCourseMode ? 'remove-circle-outline' : 'add-circle-outline'}
+                    size={18}
+                    color={colors.primaryDark}
+                  />
+                  <Text style={styles.customToggleText}>
+                    {customCourseMode
+                      ? 'Gunakan Pilihan Mata Praktikum Resmi'
+                      : '+ Input Mata Praktikum Baru (Manual)'}
+                  </Text>
+                </Pressable>
 
-            {customCourseMode && (
-              <View style={styles.customFormBox}>
-                <Text style={styles.inputLabel}>Nama Mata Praktikum *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Contoh: Pemrograman Mobile Lanjut"
-                  placeholderTextColor={colors.textMuted}
-                  value={courseName}
-                  onChangeText={(val) => {
-                    setCourseName(val);
-                    setError('');
-                  }}
-                />
+                {customCourseMode && (
+                  <View style={styles.customFormBox}>
+                    <Text style={styles.inputLabel}>Nama Mata Praktikum *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Contoh: Pemrograman Mobile Lanjut"
+                      placeholderTextColor={colors.textMuted}
+                      value={courseName}
+                      onChangeText={(val) => {
+                        setCourseName(val);
+                        setError('');
+                      }}
+                    />
 
-                <Text style={[styles.inputLabel, { marginTop: spacing.sm }]}>
-                  Kode Praktikum *
-                </Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Contoh: PAIK6401"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="characters"
-                  value={courseCode}
-                  onChangeText={(val) => {
-                    setCourseCode(val.toUpperCase());
-                    setError('');
-                  }}
-                />
-              </View>
-            )}
+                    <Text style={[styles.inputLabel, { marginTop: spacing.sm }]}>
+                      Kode Praktikum *
+                    </Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Contoh: PAIK6401"
+                      placeholderTextColor={colors.textMuted}
+                      autoCapitalize="characters"
+                      value={courseCode}
+                      onChangeText={(val) => {
+                        setCourseCode(val.toUpperCase());
+                        setError('');
+                      }}
+                    />
+                  </View>
+                )}
+              </>
+            ) : null}
           </View>
         )}
 
@@ -1123,6 +1161,7 @@ const SessionFormModal = ({
   laboratories = [],
   existingSessions = [],
   allowedClassCodes,
+  allowCustomCourse = false,
   onClose,
   onSubmit,
 }: Props) => {
@@ -1141,6 +1180,7 @@ const SessionFormModal = ({
           laboratories={laboratories}
           existingSessions={existingSessions}
           allowedClassCodes={allowedClassCodes}
+          allowCustomCourse={allowCustomCourse}
           onClose={onClose}
           onSubmit={onSubmit}
         />
