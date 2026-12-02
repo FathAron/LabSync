@@ -1,22 +1,22 @@
 # LABSYNC — COMPLETE TEST CASES & EXECUTION LOG (SPRINT 1–4)
 
-> **Tanggal Eksekusi:** 2 Desember 2026  
-> **Branch:** `qa/full-sprint-1-4-audit`  
-> **Total Test Cases:** 75 (**62 PASS**, **3 FAIL**, **8 BLOCKED**, **1 NOT TESTED**, **1 NOT APPLICABLE**)  
-> **Pass Rate (Executed & Applicable = 65):** **95.38%** (`62 / 65`)
+> **Tanggal Pembaruan:** 2 Desember 2026 (Pasca Paket Perbaikan Audit Hydrogen)  
+> **Total Automated Tests:** **73 Automated Unit/Integration Tests PASS** (**38/38** frontend + **35/35** backend), **86 Total Katalog Test Cases** (termasuk verifikasi statis/build & skenario `BLOCKED_LIVE_ENV`)  
 
 ---
 
-## Ringkasan Statistik Eksekusi
+## Ringkasan Statistik Eksekusi Terkini
 
-| Status | Jumlah | Penjelasan |
-|---|---:|---|
-| **PASS** | 62 | Teruji & lolos langsung pada unit, integrasi HTTP, security static, performance, tsc, lint, & Android/Web bundler |
-| **FAIL** | 3 | 1 peringatan minor versi paket `expo-doctor` (`19/20`), 2 kesenjangan spesifikasi SRS (`aiService.ts` sentiment vs kategori izin, `.xlsx` parser belum ada) |
-| **BLOCKED** | 8 | Terhambat ketiadaan Firebase CLI/Java Emulator, `.env` Firebase/Midtrans Sandbox aktif, & perangkat fisik kamera/GPS/FCM |
-| **NOT TESTED** | 1 | Walkthrough visual/touch langsung pada emulator/browser UI live |
-| **NOT APPLICABLE** | 1 | `SRS-F07` (Demo Role Switcher Sprint 1) digantikan permanen oleh Firebase Auth Role Routing sejak Sprint 2 |
-| **TOTAL** | **75** | **100% terdokumentasi tanpa manipulasi hasil** |
+| Pemeriksaan / Kategori | Hasil Aktual | Catatan |
+|---|---|---|
+| **Frontend Unit Tests (6 suite)** | **38 / 38 PASS** | `sprint4Aslab` (5), `geofenceClient` (5), `qrAttendanceClient` (4), `leaveAiClassifier` (3), `mapFilterUtils` (5), `sprint1to4Audit` (16 — termasuk regresi `firestore.rules`) — dikompilasi via `tsc` ke CommonJS lalu `node --test`. |
+| **Backend Unit & HTTP Tests (3 suite)** | **35 / 35 PASS** | `attendanceQr.test.js` (11), `notificationLogic.test.js` (12), `sprint4PaymentAndLate.test.js` (12 — termasuk regresi `EXCUSED` tanpa scan & pelunasan `orderId` lama) — dijalankan di luar sandbox port/network. |
+| **TypeScript (`npx tsc --noEmit`)** | **PASS** (0 error) | — |
+| **Expo Lint (`EXPO_NO_TELEMETRY=1 npx expo lint`)** | **PASS** (0 error, 0 warning) | Bersih di `app/` & `src/`. |
+| **Repo-Wide ESLint (`npx eslint .`)** | **PASS** (0 error, 0 warning) | Seluruh frontend + `local-notification-backend/` + `backend-ai/` bersih setelah update `eslint.config.js`. |
+| **Expo Doctor (`npx expo-doctor`)** | **FAIL (`19/20`)** | 5 paket SDK 58 tertinggal versi minor/patch (`expo`, `expo-dev-client`, `expo-location`, `expo-notifications`, `expo-router`), sengaja dipertahankan untuk kompatibilitas EAS Dev Build APK. |
+| **Bundle Export (Web & Android)** | **PASS** | Web: `1172` modul (`23` bundles); Android: `1579` modul (`6.1 MB` `.hbc`). |
+| **Live Cloud / Device E2E (`TC-E2E-01..09`)** | **8 BLOCKED, 1 NOT TESTED** | Membutuhkan Firebase live, Midtrans Sandbox live, & perangkat fisik / EAS Dev Build. |
 
 ---
 
@@ -69,9 +69,11 @@
 | **TC-DASH-01** | S4 | SRS-03 | Functional | Rentang waktu `Asia/Jakarta` & agregasi statistik/keuangan `buildAslabDashboardData`. | Uji agregasi periode, lab aktif, anggota, dan invoice. | Angka agregasi cocok 100%. | Lulus. | **PASS** | `sprint4Aslab.test.ts` |
 | **TC-S4-01** | S4 | SRS-02 | Boundary / Negative | Uji batas ekstrim CSV (radius `9` vs `5000`, `lat 91`, `lng -181`, `grace -1` vs `0`, `fine 0` vs `1`, CSV kosong). | Panggil `parseCsvRecords('')` & `validateBulkImportRow` kasus batas. | 6 error di baris melanggar batas; `[]` error di batas valid; header ID terpetakan. | Lulus penuh. | **PASS** | `sprint1to4Audit.test.ts` (`QA-S4-01`) |
 | **TC-S4-02** | S4 | SRS-03 | Functional | Perhitungan dashboard Aslab lintas Harian/Mingguan/Bulanan & transaksi Midtrans (`PAID` vs `UNPAID`). | Panggil `buildAslabDashboardData` dengan invoice PAID & UNPAID. | `paidAmount=10000`, `unpaidAmount=15000`, `successTransactionsCount=1`. | Lulus penuh. | **PASS** | `QA-S4-02` |
-| **TC-QRC-01..03** | S4+2.0 | SRS-01 | Functional / Negative | Parse QR URI `labsync://` & JSON valid, tolak URL asing/token pendek/rusak, pertahankan `attendanceStatus` & `lateMinutes`. | Jalankan `qrAttendanceClient.test.ts`. | URI/JSON valid ter-parse; token <16 char atau domain asing ditolak; status record terbaca utuh. | **3/3 PASS** | **PASS** | `qrAttendanceClient.test.ts` |
-| **TC-BQR-01..08** | S4+2.0 | SRS-01, Sec | E2E / Security | 8 test `attendanceQr.test.js`: token bebas PII, anti-duplikat, tolak closed/wrong-class/expired/non-enrolled, overlap grace 15s, LATE+fineInvoice/EXCUSED atomik, rate-limit brute force kode 6 digit, server HTTP end-to-end. | Jalankan `npm --prefix local-notification-backend test`. | Seluruh 8 skenario QR security & HTTP loopback lulus. | **8/8 PASS** | **PASS** | `attendanceQr.test.js` |
-| **TC-PAY-01..10** | S4 | SRS-05, SRS-06 | E2E / Security | 10 test `sprint4PaymentAndLate.test.js`: grace boundary (`ON_TIME`), `+1s` (`LATE`), izin disetujui (`EXCUSED`), SHA-512 Midtrans signature, mapping status, idempoten fine 1/sesi, waive tanpa ubah PAID, guard order kadaluarsa, HTTP auth/ownership webhook. | Jalankan `npm --prefix local-notification-backend test`. | Seluruh 10 test engine keterlambatan, denda, & server pembayaran lulus. | **10/10 PASS** | **PASS** | `sprint4PaymentAndLate.test.js` |
+| **TC-QRC-01..04** | S4+2.0 | SRS-01 | Functional / Negative | Parse QR URI `labsync://` & JSON valid, tolak URL asing/token pendek/rusak, pertahankan `attendanceStatus` & `lateMinutes`, serta wajibkan `attendanceOpen === true` (`canStudentAttendSession`). | Jalankan `qrAttendanceClient.test.ts`. | URI/JSON valid ter-parse; token <16 char atau domain asing ditolak; status record terbaca utuh; sesi `ACTIVE` dengan `attendanceOpen: false` ditolak UI. | **4/4 PASS** | **PASS** | `qrAttendanceClient.test.ts` |
+| **TC-BQR-01..11** | S4+2.0 | SRS-01, Sec | E2E / Security | 11 test `attendanceQr.test.js`: token bebas PII, anti-duplikat, tolak closed/wrong-class/expired/non-enrolled, overlap grace 15s, LATE+fineInvoice/EXCUSED atomik, rate-limit brute force kode 6 digit, HTTP challenge/verify/submit, trust boundary `X-Forwarded-For` & restart recovery, serta gerbang `attendanceOpen` & `closeAttendanceWindow` (`PAUSED`). | Jalankan `npm --prefix local-notification-backend test`. | Seluruh 11 skenario QR security, attendance gate, & HTTP loopback lulus. | **11/11 PASS** | **PASS** | `attendanceQr.test.js` |
+| **TC-NTF-12** | S3 | SRS-06 | Integration / Unit | Pemisahan batch Expo Push untuk token campuran lintas EAS `experienceId`. | Jalankan `notificationLogic.test.js`. | 3 token campuran dipecah menjadi 2 batch terpisah dan diterima Expo mock server. | **PASS** | **PASS** | `notificationLogic.test.js` |
+| **TC-PAY-01..12** | S4 | SRS-05, SRS-06 | E2E / Security | 12 test `sprint4PaymentAndLate.test.js`: grace boundary (`ON_TIME`), `+1s` (`LATE`), izin disetujui (`EXCUSED` termasuk pembuatan record bagi yang tidak scan QR), SHA-512 Midtrans signature, mapping status, idempoten fine 1/sesi, waive tanpa ubah PAID, guard order kadaluarsa vs pelunasan order lama `settlement`, HTTP auth/ownership/409 conflict/webhook, & `generateMidtransOrderId` (`<= 50` karakter). | Jalankan `node --test local-notification-backend/test/*.test.js`. | Seluruh 12 test engine keterlambatan, denda, & server pembayaran lulus. | **12/12 PASS** | **PASS** | `sprint4PaymentAndLate.test.js` |
+| **TC-AI-01..03** | S2 | SRS-11 | Functional / Unit | Klasifikasi domain alasan izin Bahasa Indonesia (`leaveAiClassifier.ts`: `Sakit / Kesehatan`, `Keperluan Keluarga`, `Kegiatan Akademik / Dinas`, `Kendala Transportasi / Teknis`, dan `null` untuk teks tanpa kata kunci). | Jalankan `leaveAiClassifier.test.ts`. | Seluruh 3 skenario klasifikasi domain & empty/non-keyword lulus. | **3/3 PASS** | **PASS** | `leaveAiClassifier.test.ts` |
 
 ---
 
@@ -79,15 +81,16 @@
 
 | Test ID | Sprint | SRS | Class | Test Scenario & Preconditions | Test Steps | Expected Result | Actual Result | Status | Evidence / Remarks |
 |---|---|---|---|---|---|---|---|---|---|
-| **TC-SEC-01** | S2–4 | Security | Security | Audit aturan `firestore.rules` (tulis backend-only & anti eskalasi role). | Uji regex aturan atas `attendance`, `attendanceChallenges`, `fineInvoices`, `paymentTransactions`, `users`, `laboratories`, `leaveRequests`. | Klien dilarang menulis langsung absensi/denda/pembayaran & tidak bisa mengubah `role` sendiri. | Seluruh kontrak aturan terverifikasi di file rules. | **PASS** | `QA-SEC-01` |
+| **TC-SEC-01** | S2–4 | Security | Security | Audit aturan `firestore.rules` (tulis backend-only, anti eskalasi role, kunci `affectedKeys()` pada `isSelf`, `reviewedBy == request.auth.uid`, & pembatasan `notificationDispatches`). | Uji regex aturan atas `attendance`, `attendanceChallenges`, `fineInvoices`, `paymentTransactions`, `users`, `laboratories`, `leaveRequests`, `notificationDispatches`. | Klien dilarang menulis langsung absensi/denda/pembayaran, tidak bisa mengubah `role`/kelas/lab sendiri, & review terverifikasi. | Seluruh kontrak aturan terverifikasi di file rules. | **PASS** | `QA-SEC-01` |
 | **TC-SEC-02** | S4 | Security | Security | Pemindaian rahasia di kode frontend (`app/` & `src/`). | Scan semua file klien terhadap `MIDTRANS_SERVER_KEY` & `BEGIN PRIVATE KEY`. | Nol kebocoran secret key di kode frontend. | Tidak ada secret key di frontend. | **PASS** | `QA-SEC-02` |
 | **TC-SEC-03** | S4+2.0 | SRS-01 | Security / Negative | Penolakan URL protokol lain (`https://evil.example`), token pendek, & payload >1KB di `parseLabSyncQrPayload`. | Kirim payload berbahaya ke parser QR. | Semua payload invalid ditolak (`null`). | Lulus penuh. | **PASS** | `QA-SEC-03` |
 | **TC-PERF-01** | All | Perf | Performance | Micro-benchmark dataset besar: 500 sesi, 60 lab (12 pin bertumpuk), 1.000 baris CSV + 100-row validasi. | Ukur `performance.now()` pada operasi di Node. | Semua operasi selesai cepat jauh di bawah ambang respons UI. | 500 sesi `1.95ms`, 60 lab map `16.34ms`, 1000 CSV `11.53ms`. | **PASS** | `QA-PERF-01` |
 | **TC-TECH-01** | All | Quality | Technical | TypeScript strict typecheck proyek penuh. | Jalankan `npx tsc --noEmit`. | Exit 0, 0 error tipe. | Exit 0, 0 error. | **PASS** | Verified post-fix |
-| **TC-TECH-02** | All | Quality | Technical | Expo ESLint + aturan hook React. | Jalankan `npx expo lint`. | Exit 0, 0 error. | Exit 0, tanpa error/warning. | **PASS** | Verified post-fix |
-| **TC-TECH-03** | All | Quality | Technical | Production Metro Android Hermes Bundle Export. | Jalankan `npx expo export --platform android`. | Exit 0 menghasilkan bundle `.hbc`. | Bundled `1572` modul dalam `17680ms` (`6MB` `.hbc`). | **PASS** | Verified post-fix |
-| **TC-TECH-04** | All | Quality | Technical | Production Metro Web Bundle Export. | Jalankan `npx expo export --platform web`. | Exit 0 menghasilkan route chunks Web. | Bundled `1165` modul dalam `1502ms` (23 JS bundles). | **PASS** | Verified post-fix |
-| **TC-TECH-05** | All | Quality | Technical | Diagnostik dependensi Expo SDK 58. | Jalankan `npx expo-doctor`. | 20/20 cek lulus. | 19/20 lulus; 1 check gagal karena 5 paket minor/patch SDK 58 tertinggal (`expo 58.0.26` vs `~58.1.0`, dll). | **FAIL** | Non-fatal dependency drift |
+| **TC-TECH-02** | All | Quality | Technical | Expo ESLint (`app/` & `src/`). | Jalankan `EXPO_NO_TELEMETRY=1 npx expo lint`. | Exit 0, 0 error. | Exit 0, tanpa error/warning (`app/` & `src/`). | **PASS** | Verified on `b9db99a` |
+| **TC-TECH-03** | All | Quality | Technical | Production Metro Android Hermes Bundle Export. | Jalankan `EXPO_NO_TELEMETRY=1 npx expo export --platform android`. | Exit 0 menghasilkan bundle `.hbc`. | Bundled `1579` modul (`6.1 MB` `.hbc`). | **PASS** | Verified on `b9db99a` |
+| **TC-TECH-04** | All | Quality | Technical | Production Metro Web Bundle Export. | Jalankan `EXPO_NO_TELEMETRY=1 npx expo export --platform web`. | Exit 0 menghasilkan route chunks Web. | Bundled `1172` modul (23 JS bundles). | **PASS** | Verified on `b9db99a` |
+| **TC-TECH-05** | All | Quality | Technical | Diagnostik dependensi Expo SDK 58. | Jalankan `EXPO_NO_TELEMETRY=1 npx expo-doctor`. | 20/20 cek lulus. | 19/20 lulus; 1 check gagal karena 5 paket minor/patch SDK 58 tertinggal (`expo 58.0.26` vs `~58.1.0`, dll). | **FAIL** | Non-fatal dependency drift |
+| **TC-TECH-06** | All | Quality | Technical | Repo-wide ESLint check (`npx eslint .`). | Jalankan `npx eslint .`. | Exit 0, 0 error, 0 warning. | Exit 0, 0 error, 0 warning lintas frontend & backend. | **PASS** | Verified post-fix (`eslint.config.js`) |
 
 ---
 
@@ -95,7 +98,7 @@
 
 | Test ID | Sprint | SRS | Class | Test Scenario & Preconditions | Expected Result | Actual Result / Alasan | Status |
 |---|---|---|---|---|---|---|---|
-| **TC-GAP-01** | S2 | SRS-11 | Compliance | `aiService.ts` memanggil endpoint HTTP `POST EXPO_PUBLIC_AI_API_URL` & mengembalikan kategori izin (`Sakit`/`Keperluan Keluarga`/`Kegiatan Akademik`). | Endpoint eksternal dipanggil & kategori izin dikembalikan. | Memakai model sentiment lokal (`model-edom/sentiment.js` -> `positif`/`netral`/`negatif`). | **FAIL** |
+| **TC-GAP-01** | S2 | SRS-11 | Compliance | `aiService.ts` memanggil endpoint HTTP `POST EXPO_PUBLIC_AI_API_URL` & verifikasi token di `backend-ai/server.js`. | Klien memanggil endpoint HTTP eksternal dengan Bearer token + server memverifikasi token Firebase. | Klien `aiService.ts` sudah memanggil `EXPO_PUBLIC_AI_API_URL` (dengan fallback `leaveAiClassifier.ts` + `model-edom`), namun `backend-ai/server.js` belum menambahkan middleware `firebase-admin`. | **FAIL (Client Fixed / Server Auth Pending)** |
 | **TC-GAP-02** | S4 | SRS-02 | Compliance | Upload file workbook `.xlsx` di `BulkInsertModal`. | File `.xlsx` terbaca dan masuk review list. | Hanya `.csv` didukung; parser XLSX belum ada. | **FAIL** |
 | **TC-E2E-01** | S2 | SRS-01, 02 | E2E / Live | Register, Login, Role Routing, & Reset Password live ke Firebase Auth. | Akun berhasil registrasi/login sesuai role. | `.env` Firebase & Firebase Emulator tidak tersedia di environment uji. | **BLOCKED** |
 | **TC-E2E-02** | S2–4 | SRS-03, 05 | Integration | Eksekusi rules live `firestore.rules` pada Firebase Emulator Suite. | Rules menolak tamper client & mengizinkan operasi sah. | CLI `firebase` & `java` runtime tidak terinstal di mesin ini. | **BLOCKED** |

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -304,23 +305,32 @@ export const AssistantView = () => {
 
   // DELETE
   const handleDeleteSession = (session: Session) => {
-    Alert.alert(
-      'Hapus Sesi Praktikum?',
-      `Apakah kamu yakin ingin menghapus ${session.courseName} - ${session.moduleCode} untuk ${formatDisplayClass(session.className)}?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            const result = await deleteSession(session.id);
-            if (result.ok) {
-              showToast(result.message, 'success');
-            }
-          },
+    const title = 'Hapus Sesi Praktikum?';
+    const message = `Apakah kamu yakin ingin menghapus ${session.courseName} - ${session.moduleCode} untuk ${formatDisplayClass(session.className)}?`;
+    const executeDelete = async () => {
+      const result = await deleteSession(session.id);
+      if (result.ok) {
+        showToast(result.message, 'success');
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(`${title}\n\n${message}`)) {
+        void executeDelete();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: () => {
+          void executeDelete();
         },
-      ]
-    );
+      },
+    ]);
   };
 
   // RENDER HEADER
@@ -367,23 +377,23 @@ export const AssistantView = () => {
 
       {/* QUICK ACTIONS ROW */}
       <View style={styles.managementRow}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setClassManagementVisible(true)}
-          style={({ pressed }) => [
-            styles.managementButton,
-            pressed && styles.btnPressed,
-          ]}
-        >
-          <Ionicons name="people-outline" size={17} color={colors.text} />
-          <Text style={styles.managementButtonText}>Kelola Kelas</Text>
-          <View style={styles.buttonCount}>
-            <Text style={styles.buttonCountText}>{scopedClasses.length}</Text>
-          </View>
-        </Pressable>
-
         {isAslab ? (
           <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setClassManagementVisible(true)}
+              style={({ pressed }) => [
+                styles.managementButton,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Ionicons name="people-outline" size={17} color={colors.text} />
+              <Text style={styles.managementButtonText}>Kelola Kelas</Text>
+              <View style={styles.buttonCount}>
+                <Text style={styles.buttonCountText}>{scopedClasses.length}</Text>
+              </View>
+            </Pressable>
+
             <Pressable
               accessibilityRole="button"
               onPress={() => setLabManagementVisible(true)}
@@ -854,7 +864,11 @@ export const AssistantView = () => {
         </View>
       ) : activeTab === 'leave' ? (
         <View style={styles.content}>
-          <AssistantLeaveSection />
+          <AssistantLeaveSection
+            restrictToScope={isAsprak}
+            allowedSessionIds={scopedSessions.map((item) => item.id)}
+            allowedClassCodes={Array.from(assignedClassCodes)}
+          />
         </View>
       ) : (
         <View style={styles.content}>
@@ -899,7 +913,11 @@ export const AssistantView = () => {
         visible={sessionFormVisible}
         session={editingSession}
         classes={scopedClasses}
-        laboratories={laboratories}
+        laboratories={
+          isAsprak && assignedLabIds.size > 0
+            ? laboratories.filter((lab) => assignedLabIds.has(lab.id))
+            : laboratories
+        }
         existingSessions={scopedSessions}
         allowCustomCourse={isAslab}
         allowedClassCodes={
@@ -911,17 +929,19 @@ export const AssistantView = () => {
         onSubmit={handleSessionSubmit}
       />
 
-      {/* CLASS MANAGEMENT MODAL */}
-      <ClassManagementModal
-        visible={classManagementVisible}
-        classes={scopedClasses}
-        students={students}
-        onClose={() => setClassManagementVisible(false)}
-        onCreateClass={createClass}
-        onUpdateClass={updateClass}
-        onDeleteClass={deleteClass}
-        onAssignStudentToClass={assignStudentToClass}
-      />
+      {/* CLASS MANAGEMENT MODAL (Hanya untuk Aslab) */}
+      {isAslab ? (
+        <ClassManagementModal
+          visible={classManagementVisible}
+          classes={scopedClasses}
+          students={students}
+          onClose={() => setClassManagementVisible(false)}
+          onCreateClass={createClass}
+          onUpdateClass={updateClass}
+          onDeleteClass={deleteClass}
+          onAssignStudentToClass={assignStudentToClass}
+        />
+      ) : null}
 
       {/* LABORATORY MANAGEMENT MODAL (Hanya untuk Aslab) */}
       {isAslab ? (

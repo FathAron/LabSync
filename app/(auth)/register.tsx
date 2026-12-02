@@ -272,8 +272,17 @@ export default function RegisterScreen() {
             />
 
             <AppInput
-              label="Email Institusi"
-              placeholder="nama@students.undip.ac.id"
+              label={role === 'assistant' ? 'Email Asisten Terdaftar' : 'Email Institusi'}
+              placeholder={
+                role === 'assistant'
+                  ? 'email.asisten@gmail.com'
+                  : 'nama@students.undip.ac.id'
+              }
+              helperText={
+                role === 'assistant'
+                  ? 'Pendaftaran asisten hanya terbuka untuk email yang telah didaftarkan oleh admin/Aslab.'
+                  : undefined
+              }
               leftIcon="mail-outline"
               autoCapitalize="none"
               autoCorrect={false}

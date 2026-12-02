@@ -3,6 +3,10 @@ const SCHEDULE_FIELDS = [
   'courseCode',
   'moduleCode',
   'moduleTitle',
+  'targetClassCode',
+  'targetClassName',
+  'mainClass',
+  'groupCode',
   'className',
   'class',
   'day',
@@ -82,9 +86,13 @@ const getAffectedClassNames = (previousSession, currentSession) => {
   const values = [
     previousSession?.targetClassCode,
     previousSession?.targetClassName,
+    previousSession?.mainClass,
+    previousSession?.groupCode,
     previousSession?.className || previousSession?.class,
     currentSession?.targetClassCode,
     currentSession?.targetClassName,
+    currentSession?.mainClass,
+    currentSession?.groupCode,
     currentSession?.className || currentSession?.class,
   ]
     .map((value) => String(value ?? '').trim())

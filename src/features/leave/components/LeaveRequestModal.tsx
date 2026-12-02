@@ -1045,7 +1045,7 @@ const styles = StyleSheet.create({
   btnPrimaryText: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: colors.primaryText,
   },
   btnDisabled: {
     opacity: 0.5,

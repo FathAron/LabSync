@@ -19,6 +19,8 @@ import type {
 } from '../../../types/models';
 import { colors, radius, spacing, theme } from '../../../styles/theme';
 import { formatDisplayClass } from '../../../utils/classUtils';
+import { resolveLeaveAttachmentUrl } from '../../../services/storageService';
+import StatusBadge from '../../../components/StatusBadge';
 
 interface LeaveReviewModalProps {
   visible: boolean;
@@ -167,8 +169,9 @@ const LeaveReviewModal = ({
                   <Pressable
                     key={att.id}
                     onPress={() => {
-                      if (att.downloadUrl) {
-                        Linking.openURL(att.downloadUrl).catch(() => {});
+                      const targetUrl = resolveLeaveAttachmentUrl(att);
+                      if (targetUrl) {
+                        Linking.openURL(targetUrl).catch(() => {});
                       }
                     }}
                     style={({ pressed }) => [
@@ -224,18 +227,37 @@ const LeaveReviewModal = ({
               </Text>
             </View>
 
-            {/* ASSISTANT NOTES INPUT */}
-            <Text style={styles.sectionTitle}>Catatan Pemeriksaan (Opsional)</Text>
-            <TextInput
-              value={reviewNotes}
-              onChangeText={setReviewNotes}
-              placeholder="Berikan catatan persetujuan atau instruksi praktikum susulan..."
-              placeholderTextColor={colors.textMuted}
-              multiline
-              textAlignVertical="top"
-              editable={!submitting}
-              style={styles.input}
-            />
+            {/* ASSISTANT NOTES INPUT / READ-ONLY DECISION */}
+            {request.status === 'PENDING' ? (
+              <>
+                <Text style={styles.sectionTitle}>Catatan Pemeriksaan (Opsional)</Text>
+                <TextInput
+                  value={reviewNotes}
+                  onChangeText={setReviewNotes}
+                  placeholder="Berikan catatan persetujuan atau instruksi praktikum susulan..."
+                  placeholderTextColor={colors.textMuted}
+                  multiline
+                  textAlignVertical="top"
+                  editable={!submitting}
+                  style={styles.input}
+                />
+              </>
+            ) : (
+              <View style={styles.aiBox}>
+                <View style={styles.aiHeader}>
+                  <Text style={styles.sectionTitle}>Keputusan Pemeriksaan</Text>
+                  <StatusBadge status={request.status} size="sm" />
+                </View>
+                <Text style={styles.aiConfidence}>
+                  Diperiksa oleh: {request.reviewedByName || 'Asisten'}
+                </Text>
+                <Text style={styles.aiConfidence}>
+                  {request.reviewNotes
+                    ? `Catatan: ${request.reviewNotes}`
+                    : 'Tidak ada catatan tambahan.'}
+                </Text>
+              </View>
+            )}
 
             {errorMessage ? (
               <View style={styles.errorBox}>
@@ -253,33 +275,47 @@ const LeaveReviewModal = ({
           </ScrollView>
 
           {/* ACTION BUTTONS */}
-          <View style={styles.actions}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.rejectButton,
-                pressed && { opacity: 0.8 },
-                submitting && styles.disabled,
-              ]}
-              disabled={submitting}
-              onPress={() => handleReview('REJECTED')}
-            >
-              <Ionicons name="close-circle-outline" size={18} color={colors.danger} />
-              <Text style={styles.rejectText}>Tolak Izin</Text>
-            </Pressable>
+          {request.status === 'PENDING' ? (
+            <View style={styles.actions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.rejectButton,
+                  pressed && { opacity: 0.8 },
+                  submitting && styles.disabled,
+                ]}
+                disabled={submitting}
+                onPress={() => handleReview('REJECTED')}
+              >
+                <Ionicons name="close-circle-outline" size={18} color={colors.danger} />
+                <Text style={styles.rejectText}>Tolak Izin</Text>
+              </Pressable>
 
-            <Pressable
-              style={({ pressed }) => [
-                styles.approveButton,
-                pressed && { opacity: 0.8 },
-                submitting && styles.disabled,
-              ]}
-              disabled={submitting}
-              onPress={() => handleReview('APPROVED')}
-            >
-              <Ionicons name="checkmark-circle-outline" size={18} color={colors.primaryText} />
-              <Text style={styles.approveText}>Setujui Izin</Text>
-            </Pressable>
-          </View>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.approveButton,
+                  pressed && { opacity: 0.8 },
+                  submitting && styles.disabled,
+                ]}
+                disabled={submitting}
+                onPress={() => handleReview('APPROVED')}
+              >
+                <Ionicons name="checkmark-circle-outline" size={18} color={colors.primaryText} />
+                <Text style={styles.approveText}>Setujui Izin</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.actions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.approveButton,
+                  pressed && { opacity: 0.8 },
+                ]}
+                onPress={onClose}
+              >
+                <Text style={styles.approveText}>Tutup</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       </View>
     </Modal>

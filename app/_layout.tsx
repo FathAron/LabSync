@@ -39,23 +39,29 @@ const isAllowedNotificationPath = (value: unknown): value is string => {
 
   return [
     '/student',
+    '/student/scanner',
+    '/student/attendance',
     '/student/leave',
     '/student/history',
     '/student/payments',
   ].includes(pathname);
 };
 
-// Notification handler hanya untuk Android dan iOS.
+// Notification handler hanya untuk Android dan iOS (terproteksi jika native module absen).
 if (Platform.OS !== 'web') {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
-  });
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+  } catch {
+    // Abaikan jika native module notifikasi tidak tersedia
+  }
 }
 
 const AppShell = () => {
@@ -175,93 +181,50 @@ const AppShell = () => {
         name: 'Notifikasi LabSync',
         importance: AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#FC75B4',
+        lightColor: colors.accent,
         lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
         bypassDnd: false,
         enableLights: true,
         enableVibrate: true,
         showBadge: true,
-      });
+      }).catch(() => {});
     }
 
-    const receivedSubscription =
-      Notifications.addNotificationReceivedListener(
-        (notification) => {
+    let receivedSubscription: Notifications.EventSubscription | null = null;
+    let responseSubscription: Notifications.EventSubscription | null = null;
+
+    try {
+      receivedSubscription =
+        Notifications.addNotificationReceivedListener((notification) => {
           console.log(
             '[LabSync] Notifikasi diterima:',
             notification.request.content.title
           );
-        }
-      );
+        });
 
-    const responseSubscription =
-      Notifications.addNotificationResponseReceivedListener(
-        handleNotificationResponse
-      );
+      responseSubscription =
+        Notifications.addNotificationResponseReceivedListener(
+          handleNotificationResponse
+        );
 
-    // Menangani notifikasi ketika aplikasi sebelumnya tertutup.
-    const lastResponse =
-      Notifications.getLastNotificationResponse();
+      // Menangani notifikasi ketika aplikasi sebelumnya tertutup.
+      const lastResponse = Notifications.getLastNotificationResponse();
 
-    if (lastResponse) {
-      console.log(
-        '[LabSync] Membaca notifikasi terakhir.'
-      );
-
-      handleNotificationResponse(lastResponse);
+      if (lastResponse) {
+        console.log('[LabSync] Membaca notifikasi terakhir.');
+        handleNotificationResponse(lastResponse);
+      }
+    } catch {
+      // Abaikan jika native module notifikasi tidak tersedia
     }
 
     return () => {
-      receivedSubscription.remove();
-      responseSubscription.remove();
+      receivedSubscription?.remove();
+      responseSubscription?.remove();
     };
   }, [handleNotificationResponse]);
 
-  // Jalankan notifikasi tertunda setelah login selesai.
-  useEffect(() => {
-    if (authLoading || !currentUser) {
-      return;
-    }
-
-    const pending = pendingNotification.current;
-
-    if (!pending) {
-      return;
-    }
-
-    pendingNotification.current = null;
-
-    if (pending.type === 'SESSION_OPENED') {
-      if (currentRole !== 'student') {
-        return;
-      }
-
-      console.log(
-        '[LabSync] Menjalankan navigasi tertunda:',
-        pending.sessionId
-      );
-
-      router.push({
-        pathname: '/student',
-        params: {
-          sessionId: pending.sessionId,
-        },
-      });
-
-      return;
-    }
-
-    if (
-      pending.path.startsWith('/student') &&
-      currentRole !== 'student'
-    ) {
-      return;
-    }
-
-    router.push(pending.path as Href);
-  }, [authLoading, currentUser, currentRole, router]);
-
-  // Pengaturan navigasi berdasarkan role.
+  // Pengaturan navigasi berdasarkan role & penjalanan pending notification tanpa race condition.
   useEffect(() => {
     if (authLoading) return;
 
@@ -274,6 +237,25 @@ const AppShell = () => {
         router.replace('/(auth)/welcome');
       }
       return;
+    }
+
+    const pending = pendingNotification.current;
+    if (pending) {
+      pendingNotification.current = null;
+      if (pending.type === 'SESSION_OPENED' && currentRole === 'student') {
+        router.replace({
+          pathname: '/student',
+          params: { sessionId: pending.sessionId },
+        });
+        return;
+      }
+      if (
+        pending.type === 'PATH' &&
+        (!pending.path.startsWith('/student') || currentRole === 'student')
+      ) {
+        router.replace(pending.path as Href);
+        return;
+      }
     }
 
     if (currentRole === 'student' && !inStudentGroup) {

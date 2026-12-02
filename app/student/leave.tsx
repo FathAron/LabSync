@@ -106,7 +106,7 @@ const LeaveScreen = () => {
   }, [leaveRequests, statusFilter]);
 
   const availableSessions = useMemo(
-    () => mySessions.map(toLeaveSession),
+    () => mySessions.filter((s) => s.status !== 'CLOSED').map(toLeaveSession),
     [mySessions]
   );
 
@@ -231,9 +231,15 @@ const LeaveScreen = () => {
                 size={40}
                 color={colors.textMuted}
               />
-              <Text style={styles.emptyTitle}>Belum Ada Pengajuan Izin</Text>
+              <Text style={styles.emptyTitle}>
+                {statusFilter === 'ALL'
+                  ? 'Belum Ada Pengajuan Izin'
+                  : 'Tidak Ada Pengajuan Sesuai Filter'}
+              </Text>
               <Text style={styles.emptyText}>
-                Riwayat pengajuan izin praktikum Anda akan muncul di sini setelah dikirimkan.
+                {statusFilter === 'ALL'
+                  ? 'Riwayat pengajuan izin praktikum Anda akan muncul di sini setelah dikirimkan.'
+                  : 'Coba ubah filter status di atas untuk melihat pengajuan lainnya.'}
               </Text>
             </View>
           )

@@ -1,5 +1,6 @@
 import type { AIClassificationResult, ApiResponse } from '../types/models';
 import { classifyLeaveDomainReason } from '../utils/leaveAiClassifier';
+import { auth } from './firebaseConfig';
 
 type AIErrorReporter = (source: 'ai', message: string) => void;
 type SentimentLabel = 'positif' | 'netral' | 'negatif';
@@ -66,6 +67,51 @@ export const classifyLeaveReason = async (
   }
 
   try {
+    const rawAiUrl = String(process.env.EXPO_PUBLIC_AI_API_URL || '').trim();
+    if (rawAiUrl && !rawAiUrl.includes('.example.com')) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const token = await auth?.currentUser?.getIdToken().catch(() => '');
+        const res = await fetch(rawAiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ text }),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const json = (await res.json().catch(() => null)) as {
+            category?: string;
+            confidence?: number;
+          } | null;
+          if (json && typeof json.category === 'string' && json.category.trim()) {
+            return {
+              ok: true,
+              success: true,
+              message: 'Analisis kategori izin berhasil dilakukan melalui layanan AI.',
+              data: {
+                category: json.category.trim(),
+                confidence:
+                  typeof json.confidence === 'number' && Number.isFinite(json.confidence)
+                    ? json.confidence
+                    : null,
+                status: 'SUCCESS',
+                rawLabel: json.category.trim(),
+                classifiedAt: new Date().toISOString(),
+              },
+            };
+          }
+        }
+      } catch {
+        // Fallback otomatis ke klasifier domain Indonesia offline
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // 1. Cek kategori izin praktikum Bahasa Indonesia (Sakit, Keluarga, Akademik, Transportasi)
     const domainMatch = classifyLeaveDomainReason(text);
     const sentiment = predictSentiment(text);

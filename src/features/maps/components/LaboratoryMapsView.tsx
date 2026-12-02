@@ -55,7 +55,6 @@ import {
 import { formatDistanceMeters } from '../labActivityUtils';
 import {
   buildLaboratoryListItems,
-  computeMapBounds,
   filterLaboratoryItems,
   formatLabCoordinates,
   hasValidLabCoordinates,
@@ -156,8 +155,38 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
   // ==========================================
 
   useEffect(() => {
-    if (!active || Platform.OS === 'web') {
+    if (!active) {
       return undefined;
+    }
+
+    if (Platform.OS === 'web') {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        return undefined;
+      }
+      let cancelled = false;
+      void Promise.resolve().then(() => {
+        if (!cancelled) setLocationLoading(true);
+      });
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled) return;
+          setUserCoords({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy ?? null,
+          });
+          setLocationError(null);
+          setLocationLoading(false);
+        },
+        () => {
+          if (cancelled) return;
+          setLocationLoading(false);
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+      return () => {
+        cancelled = true;
+      };
     }
 
     let cancelled = false;
@@ -300,14 +329,9 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     [positionedMarkers]
   );
 
-  const initialCenter = useMemo(() => {
-    const bounds = computeMapBounds(laboratories);
-    return bounds?.center ?? DEFAULT_COORDS;
-  }, [laboratories]);
-
   const mapHtml = useMemo(
-    () => buildOsmMapHtml(initialCenter.latitude, initialCenter.longitude),
-    [initialCenter.latitude, initialCenter.longitude]
+    () => buildOsmMapHtml(DEFAULT_COORDS.latitude, DEFAULT_COORDS.longitude),
+    []
   );
 
   // ==========================================
@@ -472,6 +496,12 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     }
 
     const onWindowMessage = (event: MessageEvent) => {
+      if (
+        webIframeRef.current?.contentWindow &&
+        event.source !== (webIframeRef.current.contentWindow as unknown)
+      ) {
+        return;
+      }
       processBridgeMessage(event.data);
     };
 
@@ -857,7 +887,7 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
           {/* 2. Legend + Active Quick Strip */}
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
+              <View style={[styles.legendDot, { backgroundColor: colors.primaryDark }]} />
               <Text style={styles.legendText}>Dipilih</Text>
             </View>
             <View style={styles.legendItem}>

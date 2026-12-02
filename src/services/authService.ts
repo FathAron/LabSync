@@ -246,14 +246,16 @@ export const registerUser = async (payload: RegisterPayload): Promise<ApiRespons
       await setDoc(doc(db, 'users', uid), profileData);
     } catch (firestoreError) {
       // Rollback akun Auth yang baru dibuat jika penulisan profil Firestore ditolak
-      await credential.user.delete().catch(() => undefined);
+      await credential.user.delete().catch(async () => {
+        await signOut(auth).catch(() => undefined);
+      });
       const mapped = mapFirebaseError(
         firestoreError,
         'Gagal menyimpan profil pengguna ke Firestore.'
       );
       if (mapped.errorCode === 'FORBIDDEN' && role === 'assistant') {
         return makeError(
-          'Email ini tidak diizinkan mendaftar sebagai Asisten di Firestore Rules. Gunakan email asisten yang terdaftar atau perbarui whitelist di firestore.rules.',
+          'Email ini belum terdaftar dalam daftar asisten berwenang. Hubungi Aslab untuk mendaftarkan akses Anda.',
           'FORBIDDEN'
         );
       }
@@ -287,9 +289,11 @@ export const loginUser = async (
   }
 
   try {
+    isRegistering = true;
     const credential = await signInWithEmailAndPassword(auth, email, password);
     const profileRes = await fetchUserProfile(credential.user.uid);
     if (!profileRes.ok || !profileRes.data) {
+      await signOut(auth).catch(() => undefined);
       return makeError(
         profileRes.message || 'Profil pengguna tidak ditemukan di database.',
         profileRes.errorCode ?? 'NOT_FOUND'
@@ -299,6 +303,8 @@ export const loginUser = async (
   } catch (error) {
     const mapped = mapFirebaseError(error, 'Login gagal. Periksa kembali email dan kata sandi Anda.');
     return makeError(mapped.message, mapped.errorCode);
+  } finally {
+    isRegistering = false;
   }
 };
 

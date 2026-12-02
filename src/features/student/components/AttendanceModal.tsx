@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   btnDimmed: { opacity: 0.6 },
-  btnPrimaryText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+  btnPrimaryText: { fontSize: 14, fontWeight: '800', color: colors.primaryText },
   btnSecondaryText: {
     fontSize: 14,
     fontWeight: '700',

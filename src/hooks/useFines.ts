@@ -20,14 +20,32 @@ import type {
   UserProfile,
 } from '../types/models';
 
+interface InvoicesSnapshot {
+  userId: string;
+  items: FineInvoice[];
+  loaded: boolean;
+}
+
+interface TransactionsSnapshot {
+  userId: string;
+  items: PaymentTransaction[];
+  loaded: boolean;
+}
+
 export const useFines = (explicitUser?: UserProfile | null): UseFinesResult => {
   const { currentUser: appUser, isAslab } = useApp();
   const activeUser = explicitUser !== undefined ? explicitUser : appUser;
 
-  const [invoices, setInvoices] = useState<FineInvoice[]>([]);
-  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
-  const [invoicesLoaded, setInvoicesLoaded] = useState<boolean>(false);
-  const [transactionsLoaded, setTransactionsLoaded] = useState<boolean>(false);
+  const [invoiceSnapshot, setInvoiceSnapshot] = useState<InvoicesSnapshot>({
+    userId: '',
+    items: [],
+    loaded: false,
+  });
+  const [txSnapshot, setTxSnapshot] = useState<TransactionsSnapshot>({
+    userId: '',
+    items: [],
+    loaded: false,
+  });
 
   const userUid = activeUser?.uid ?? '';
   const userRole = activeUser?.role ?? null;
@@ -43,27 +61,33 @@ export const useFines = (explicitUser?: UserProfile | null): UseFinesResult => {
     }
 
     const handleInvoiceError = () => {
-      setInvoicesLoaded(true);
+      setInvoiceSnapshot((prev) => ({
+        userId: userUid,
+        items: prev.userId === userUid ? prev.items : [],
+        loaded: true,
+      }));
     };
 
     const handleTxError = () => {
-      setTransactionsLoaded(true);
+      setTxSnapshot((prev) => ({
+        userId: userUid,
+        items: prev.userId === userUid ? prev.items : [],
+        loaded: true,
+      }));
     };
 
     if (userRole === 'student') {
       const unsubInvoices = subscribeFineInvoicesForStudent(
         userUid,
         (items) => {
-          setInvoices(items);
-          setInvoicesLoaded(true);
+          setInvoiceSnapshot({ userId: userUid, items, loaded: true });
         },
         handleInvoiceError
       );
       const unsubTransactions = subscribePaymentTransactionsForStudent(
         userUid,
         (items) => {
-          setTransactions(items);
-          setTransactionsLoaded(true);
+          setTxSnapshot({ userId: userUid, items, loaded: true });
         },
         handleTxError
       );
@@ -77,15 +101,13 @@ export const useFines = (explicitUser?: UserProfile | null): UseFinesResult => {
     if (userIsAslab) {
       const unsubInvoices = subscribeAllFineInvoices(
         (items) => {
-          setInvoices(items);
-          setInvoicesLoaded(true);
+          setInvoiceSnapshot({ userId: userUid, items, loaded: true });
         },
         handleInvoiceError
       );
       const unsubTransactions = subscribeAllPaymentTransactions(
         (items) => {
-          setTransactions(items);
-          setTransactionsLoaded(true);
+          setTxSnapshot({ userId: userUid, items, loaded: true });
         },
         handleTxError
       );
@@ -96,11 +118,9 @@ export const useFines = (explicitUser?: UserProfile | null): UseFinesResult => {
       };
     }
 
-    // Asprak: dapat membaca fineInvoices untuk pemantauan sesi, tetapi tidak membaca paymentTransactions
     const unsubInvoices = subscribeAllFineInvoices(
       (items) => {
-        setInvoices(items);
-        setInvoicesLoaded(true);
+        setInvoiceSnapshot({ userId: userUid, items, loaded: true });
       },
       handleInvoiceError
     );
@@ -129,9 +149,18 @@ export const useFines = (explicitUser?: UserProfile | null): UseFinesResult => {
   const hasActiveUser = Boolean(userUid && userRole);
   const canReadTransactions = hasActiveUser && (userRole === 'student' || userIsAslab);
 
+  const invoices =
+    hasActiveUser && invoiceSnapshot.userId === userUid ? invoiceSnapshot.items : [];
+  const transactions =
+    canReadTransactions && txSnapshot.userId === userUid ? txSnapshot.items : [];
+  const invoicesLoaded =
+    hasActiveUser && invoiceSnapshot.userId === userUid && invoiceSnapshot.loaded;
+  const transactionsLoaded =
+    canReadTransactions && txSnapshot.userId === userUid && txSnapshot.loaded;
+
   return {
-    invoices: hasActiveUser ? invoices : [],
-    transactions: canReadTransactions ? transactions : [],
+    invoices,
+    transactions,
     loading:
       hasActiveUser &&
       (!invoicesLoaded || (canReadTransactions && !transactionsLoaded)),

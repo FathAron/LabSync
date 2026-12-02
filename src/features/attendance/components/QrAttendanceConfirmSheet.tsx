@@ -31,11 +31,32 @@ export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> =
   onConfirm,
   onCancel,
 }) => {
+  if (!visible || !verified) return null;
+
+  return (
+    <QrAttendanceConfirmSheetBody
+      key={`${verified.sessionId}_${verified.method}`}
+      visible={visible}
+      verified={verified}
+      submitting={submitting}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
+  );
+};
+
+const QrAttendanceConfirmSheetBody: React.FC<
+  Omit<QrAttendanceConfirmSheetProps, 'verified'> & { verified: AttendanceVerifyResult }
+> = ({
+  visible,
+  verified,
+  submitting = false,
+  onConfirm,
+  onCancel,
+}) => {
   const { width, height } = useWindowDimensions();
   const isCompact = width < 600;
   const [notes, setNotes] = useState('');
-
-  if (!verified) return null;
 
   const { session, student, punctuality, method, attendedAtWib, geofence } = verified;
   const isLate = punctuality.attendanceStatus === 'LATE';

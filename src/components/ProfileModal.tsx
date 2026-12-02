@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { colors, radius, spacing, theme } from '../styles/theme';
-import { formatDisplayClass, normalizeMainClass } from '../utils/classUtils';
+import { formatDisplayClass } from '../utils/classUtils';
 import {
   checkNotificationPermission,
   openDeviceSettings,
@@ -50,6 +51,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
   const assistantClassLabel =
     currentUser.assignedClasses && currentUser.assignedClasses.length > 0
       ? currentUser.assignedClasses.map((cls) => formatDisplayClass(cls)).join(', ')
+      : currentUser.assignedLabIds && currentUser.assignedLabIds.length > 0
+      ? `${currentUser.assignedLabIds.length} Lab ditugaskan`
       : currentUser.className
       ? formatDisplayClass(currentUser.className)
       : 'Belum ditugaskan';
@@ -59,8 +62,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      await logout();
-      onClose();
+      const res = await logout();
+      if (res.ok) {
+        onClose();
+      }
     } finally {
       setLoggingOut(false);
     }
@@ -122,7 +127,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
                 ]}
               >
                 {isAssistant
-                  ? currentUser.assistantRole || 'Asisten Laboratorium'
+                  ? isAslab
+                    ? 'Asisten Laboratorium (Aslab)'
+                    : 'Asisten Praktikum (Asprak)'
                   : 'Praktikan'}
               </Text>
             </View>
@@ -145,7 +152,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
                   : isAssistant
                   ? assistantClassLabel
                   : currentUser.className
-                  ? normalizeMainClass(currentUser.className)
+                  ? formatDisplayClass(currentUser.className)
                   : '-'}
               </Text>
             </View>
@@ -157,31 +164,35 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
               <Text style={styles.detailValue}>Semester Gasal 2026/2027</Text>
             </View>
 
-            <View style={styles.divider} />
+            {Platform.OS !== 'web' ? (
+              <>
+                <View style={styles.divider} />
 
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>Notifikasi</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Atur notifikasi perangkat"
-                onPress={() => void openDeviceSettings()}
-                style={styles.notifStatusBtn}
-              >
-                <Ionicons
-                  name={notifGranted ? 'checkmark-circle' : 'notifications-off-outline'}
-                  size={14}
-                  color={notifGranted ? colors.sageDark : colors.primary}
-                />
-                <Text
-                  style={[
-                    styles.notifStatusText,
-                    notifGranted && styles.notifStatusTextActive,
-                  ]}
-                >
-                  {notifGranted ? 'Aktif' : 'Atur di Pengaturan'}
-                </Text>
-              </Pressable>
-            </View>
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Notifikasi</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Atur notifikasi perangkat"
+                    onPress={() => void openDeviceSettings()}
+                    style={styles.notifStatusBtn}
+                  >
+                    <Ionicons
+                      name={notifGranted ? 'checkmark-circle' : 'notifications-off-outline'}
+                      size={14}
+                      color={notifGranted ? colors.sageDark : colors.primary}
+                    />
+                    <Text
+                      style={[
+                        styles.notifStatusText,
+                        notifGranted && styles.notifStatusTextActive,
+                      ]}
+                    >
+                      {notifGranted ? 'Aktif' : 'Atur di Pengaturan'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
           </View>
 
           {/* Logout Action */}

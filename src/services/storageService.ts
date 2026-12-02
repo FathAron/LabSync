@@ -12,9 +12,35 @@ import {
   ref,
   uploadBytes,
 } from 'firebase/storage';
-import { resolveAttendanceApiBaseUrlCandidates } from './attendanceQrService';
+import {
+  resolveAttendanceApiBaseUrl,
+  resolveAttendanceApiBaseUrlCandidates,
+} from './attendanceQrService';
 import { auth, storage } from './firebaseConfig';
 import type { ApiResponse, LeaveAttachmentMeta } from '../types/models';
+
+/**
+ * Menyelesaikan URL unduhan lampiran secara dinamis agar file fallback (`local-leave/`)
+ * tetap dapat dibuka lintas perangkat (Web, Emulator, maupun HP fisik di Wi-Fi yang sama).
+ */
+export const resolveLeaveAttachmentUrl = (
+  att?: Pick<LeaveAttachmentMeta, 'storagePath' | 'downloadUrl'> | null
+): string => {
+  if (!att) return '';
+  const storagePath = String(att.storagePath || '').trim();
+  const rawUrl = String(att.downloadUrl || '').trim();
+  const baseUrl = resolveAttendanceApiBaseUrl();
+
+  if (storagePath.startsWith('local-leave/') || rawUrl.includes('/api/attendance/leave-attachments/file/')) {
+    const marker = '/api/attendance/leave-attachments/file/';
+    const idx = rawUrl.indexOf(marker);
+    if (idx !== -1 && baseUrl) {
+      return `${baseUrl}${rawUrl.slice(idx)}`;
+    }
+  }
+
+  return rawUrl;
+};
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -192,14 +218,11 @@ export const uploadLeaveAttachment = async ({
         ? 'image/png'
         : 'image/jpeg');
 
-    if (
-      !ALLOWED_MIME_TYPES.includes(detectedMime) &&
-      !detectedMime.startsWith('image/')
-    ) {
+    if (!ALLOWED_MIME_TYPES.includes(detectedMime.toLowerCase())) {
       return {
         ok: false,
         success: false,
-        message: 'Format file tidak didukung. Harap unggah file PDF, JPG, atau PNG.',
+        message: 'Format file tidak didukung. Harap unggah file PDF, JPG, PNG, atau WEBP.',
         errorCode: 'VALIDATION_ERROR',
       };
     }
@@ -285,11 +308,13 @@ export const deleteLeaveAttachmentFile = async (
     if (!fileId || !token || candidates.length === 0) return;
     for (const baseUrl of candidates) {
       try {
-        await fetch(`${baseUrl}/api/attendance/leave-attachments/${encodeURIComponent(fileId)}`, {
+        const res = await fetch(`${baseUrl}/api/attendance/leave-attachments/${encodeURIComponent(fileId)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` },
         });
-        return;
+        if (res.ok || res.status === 404) {
+          return;
+        }
       } catch {
         // Lanjut ke kandidat berikutnya
       }

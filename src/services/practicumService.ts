@@ -337,6 +337,12 @@ const normalizeAttendance = (
   ...(typeof raw.locationValidatedAt === 'string'
     ? { locationValidatedAt: raw.locationValidatedAt }
     : {}),
+  ...(raw.verificationMethod === 'QR' || raw.verificationMethod === 'MANUAL_CODE'
+    ? { verificationMethod: raw.verificationMethod }
+    : {}),
+  ...(typeof raw.verifiedByServer === 'boolean'
+    ? { verifiedByServer: raw.verifiedByServer }
+    : {}),
 });
 
 // ==========================================
@@ -621,6 +627,7 @@ export const updateClass = async (
         batch.update(studentDoc.ref, {
           className: nextName,
           class: nextName,
+          classCode: normalizeClassCode(nextName),
           updatedAt: nowIso(),
         });
       });
@@ -697,6 +704,7 @@ export const deleteClass = async (
       batch.update(studentDoc.ref, {
         className: '',
         class: '',
+        classCode: '',
         updatedAt: nowIso(),
       });
     });
@@ -855,6 +863,7 @@ export const assignStudentToClass = async (
     batch.update(doc(db, 'users', studentId), {
       className,
       class: className,
+      classCode: normalizeClassCode(className),
       updatedAt: nowIso(),
     });
 
@@ -971,6 +980,16 @@ export const createSession = async (
       openedAt: null,
       closedAt: null,
       notes: input.notes?.trim() ?? '',
+      ...(typeof input.gracePeriodMinutes === 'number' &&
+      Number.isFinite(input.gracePeriodMinutes) &&
+      input.gracePeriodMinutes >= 0
+        ? { gracePeriodMinutes: Math.round(input.gracePeriodMinutes) }
+        : {}),
+      ...(typeof input.fineAmount === 'number' &&
+      Number.isFinite(input.fineAmount) &&
+      input.fineAmount > 0
+        ? { fineAmount: Math.round(input.fineAmount) }
+        : {}),
       createdAt,
       updatedAt: createdAt,
       lastActivityAt: createdAt,
@@ -1159,6 +1178,22 @@ export const updateSession = async (
 
     if (patch.notes !== undefined) {
       values.notes = patch.notes.trim();
+    }
+
+    if (
+      patch.gracePeriodMinutes !== undefined &&
+      Number.isFinite(patch.gracePeriodMinutes) &&
+      patch.gracePeriodMinutes >= 0
+    ) {
+      values.gracePeriodMinutes = Math.round(patch.gracePeriodMinutes);
+    }
+
+    if (
+      patch.fineAmount !== undefined &&
+      Number.isFinite(patch.fineAmount) &&
+      patch.fineAmount > 0
+    ) {
+      values.fineAmount = Math.round(patch.fineAmount);
     }
 
     await updateDoc(ref, values);

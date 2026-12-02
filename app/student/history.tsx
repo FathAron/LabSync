@@ -22,6 +22,7 @@ import {
 } from '../../src/styles/theme';
 
 import { useStudentModule } from '../../src/features/student/useStudentModule';
+import { formatDisplayClass } from '../../src/utils/classUtils';
 
 const HistoryScreen = () => {
   const { student, historyItems, dataLoading } = useStudentModule();
@@ -121,7 +122,7 @@ const HistoryScreen = () => {
 
               <View style={[styles.statCard, styles.statCardSecondary]}>
                 <Text style={styles.statNumberSecondary}>
-                  {student.className || '-'}
+                  {formatDisplayClass(student.className) || '-'}
                 </Text>
                 <Text style={styles.statLabel}>Kelas</Text>
               </View>
@@ -131,8 +132,8 @@ const HistoryScreen = () => {
             <View style={styles.filterPillsRow}>
               {[
                 { key: 'all' as const, label: `Semua (${counts.total})` },
-                { key: 'on_time' as const, label: `Tepat (${counts.onTime})` },
-                { key: 'late' as const, label: `Telat (${counts.late})` },
+                { key: 'on_time' as const, label: `Tepat Waktu (${counts.onTime})` },
+                { key: 'late' as const, label: `Terlambat (${counts.late})` },
                 { key: 'excused' as const, label: `Izin (${counts.excused})` },
               ].map((chip) => {
                 const active = statusFilter === chip.key;

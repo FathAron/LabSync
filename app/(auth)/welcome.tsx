@@ -52,7 +52,7 @@ export default function WelcomeScreen() {
           </View>
           <View>
             <Text style={styles.brandName}>LabSync</Text>
-            <Text style={styles.brandMeta}>Campus Practicum System</Text>
+            <Text style={styles.brandMeta}>Sistem Praktikum Terintegrasi</Text>
           </View>
         </View>
 
@@ -62,7 +62,7 @@ export default function WelcomeScreen() {
             <Text style={styles.versionText}>LABSYNC 2.0</Text>
           </View>
           <Text style={styles.heroHeadline}>
-            One Platform.{'\n'}Better Practicum.
+            Satu Platform.{'\n'}Praktikum Lebih Teratur.
           </Text>
           <Text style={styles.heroSubtitle}>
             Kelola jadwal praktikum, presensi QR terverifikasi, perizinan, dan monitoring laboratorium secara terintegrasi dalam satu aplikasi.

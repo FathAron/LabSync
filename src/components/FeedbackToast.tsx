@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp, type ToastTone } from '../context/AppContext';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../styles/theme';
 
@@ -46,11 +47,14 @@ const getToastMeta = (
 
 export const FeedbackToast = () => {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { feedbackToast, hideToast, currentRole } = useApp();
 
   if (!feedbackToast) return null;
 
   const meta = getToastMeta(feedbackToast.type);
+  const bottomOffset =
+    (currentRole === 'student' ? 68 : spacing.lg) + Math.max(insets.bottom, 0);
 
   const handleViewHistory = () => {
     hideToast();
@@ -60,7 +64,7 @@ export const FeedbackToast = () => {
   };
 
   return (
-    <View style={styles.wrapper} pointerEvents="box-none">
+    <View style={[styles.wrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
       <View
         style={[
           styles.toastCard,

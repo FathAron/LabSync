@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 
-import { colors, radius, spacing, theme } from '../styles/theme';
+import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../styles/theme';
 import {
   checkNotificationPermission,
   openDeviceSettings,
@@ -225,6 +225,9 @@ export const NotificationPermissionBanner = ({
 
 const styles = StyleSheet.create({
   bannerContainer: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
     paddingBottom: spacing.xs,

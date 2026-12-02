@@ -131,7 +131,9 @@ const PaymentsScreen = () => {
             <Text style={[styles.statAmount, { color: colors.successDark }]}>
               {formatIDR(summary.totalPaidAmount)}
             </Text>
-            <Text style={styles.statSub}>{transactions.length} Transaksi tercatat</Text>
+            <Text style={styles.statSub}>
+              {transactions.filter((tx) => tx.status === 'success').length} Transaksi lunas
+            </Text>
           </View>
         </View>
 
@@ -327,98 +329,6 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: '#FFFFFF',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-    ...theme.shadows.modal,
-  },
-  modalIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    marginBottom: spacing.md,
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: colors.primary,
-    textAlign: 'center',
-  },
-  modalSubtitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primaryDark,
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  modalOrderText: {
-    fontSize: 11,
-    color: colors.textMuted,
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  modalBody: {
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing.md,
-  },
-  modalActions: {
-    marginTop: spacing.lg,
-    gap: spacing.sm,
-  },
-  modalBtn: {
-    minHeight: 42,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-  },
-  modalBtnSuccess: {
-    backgroundColor: colors.success,
-  },
-  modalBtnSuccessText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  modalBtnDanger: {
-    backgroundColor: colors.dangerSoft,
-    borderWidth: 1,
-    borderColor: '#F5C2C7',
-  },
-  modalBtnDangerText: {
-    color: colors.dangerDark,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  modalBtnNeutral: {
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalBtnNeutralText: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
   },
 });
 

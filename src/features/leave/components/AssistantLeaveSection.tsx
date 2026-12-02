@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,10 +15,16 @@ import type {
   LeaveRequest,
 } from '../../../types/models';
 import { colors, radius, spacing, theme } from '../../../styles/theme';
-import { formatDisplayClass } from '../../../utils/classUtils';
+import { formatDisplayClass, isClassMatching } from '../../../utils/classUtils';
 import StatusBadge from '../../../components/StatusBadge';
 import EmptyState from '../../../components/EmptyState';
 import LeaveReviewModal from './LeaveReviewModal';
+
+interface AssistantLeaveSectionProps {
+  allowedSessionIds?: string[];
+  allowedClassCodes?: string[];
+  restrictToScope?: boolean;
+}
 
 const formatDate = (value: string): string => {
   const date = new Date(value);
@@ -33,10 +39,13 @@ const formatDate = (value: string): string => {
   });
 };
 
-const AssistantLeaveSection = () => {
+const AssistantLeaveSection: React.FC<AssistantLeaveSectionProps> = ({
+  allowedSessionIds,
+  allowedClassCodes,
+  restrictToScope = false,
+}) => {
   const {
     leaveRequests,
-    pendingCount,
     loading,
     submitting,
     reviewLeaveRequest,
@@ -48,7 +57,22 @@ const AssistantLeaveSection = () => {
     'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
   >('ALL');
 
-  const sortedRequests = [...leaveRequests]
+  const scopedRequests = useMemo(() => {
+    if (!restrictToScope) return leaveRequests;
+    const sessionSet = new Set(allowedSessionIds ?? []);
+    const classCodes = allowedClassCodes ?? [];
+    return leaveRequests.filter((req) => {
+      if (sessionSet.has(req.sessionId)) return true;
+      return classCodes.some((cls) => isClassMatching(cls, req.className));
+    });
+  }, [allowedClassCodes, allowedSessionIds, leaveRequests, restrictToScope]);
+
+  const pendingCount = useMemo(
+    () => scopedRequests.filter((req) => req.status === 'PENDING').length,
+    [scopedRequests]
+  );
+
+  const sortedRequests = [...scopedRequests]
     .filter((req) => statusFilter === 'ALL' || req.status === statusFilter)
     .sort(
       (a, b) =>
@@ -92,15 +116,15 @@ const AssistantLeaveSection = () => {
 
       <View style={styles.filterRow}>
         {[
-          { key: 'ALL' as const, label: `Semua (${leaveRequests.length})` },
+          { key: 'ALL' as const, label: `Semua (${scopedRequests.length})` },
           { key: 'PENDING' as const, label: `Menunggu (${pendingCount})` },
           {
             key: 'APPROVED' as const,
-            label: `Disetujui (${leaveRequests.filter((r) => r.status === 'APPROVED').length})`,
+            label: `Disetujui (${scopedRequests.filter((r) => r.status === 'APPROVED').length})`,
           },
           {
             key: 'REJECTED' as const,
-            label: `Ditolak (${leaveRequests.filter((r) => r.status === 'REJECTED').length})`,
+            label: `Ditolak (${scopedRequests.filter((r) => r.status === 'REJECTED').length})`,
           },
         ].map((chip) => {
           const active = statusFilter === chip.key;

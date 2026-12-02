@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -196,34 +197,43 @@ const ClassManagementContent = ({
   const deleteSelectedClass = () => {
     if (!selectedClass || busy) return;
 
-    Alert.alert(
-      'Hapus kelas?',
-      `Kelas ${selectedClass.name} akan dihapus. Pastikan jadwal yang menggunakan kelas ini sudah disesuaikan.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
-            setError('');
+    const title = 'Hapus kelas?';
+    const message = `Kelas ${selectedClass.name} akan dihapus. Pastikan jadwal yang menggunakan kelas ini sudah disesuaikan.`;
+    const executeDelete = async () => {
+      setBusy(true);
+      setError('');
 
-            try {
-              const result = await onDeleteClass(selectedClass.id);
-              if (result.ok) {
-                setSelectedClassId(null);
-              } else {
-                setError(result.message);
-              }
-            } catch {
-              setError('Kelas gagal dihapus.');
-            } finally {
-              setBusy(false);
-            }
-          },
+      try {
+        const result = await onDeleteClass(selectedClass.id);
+        if (result.ok) {
+          setSelectedClassId(null);
+        } else {
+          setError(result.message);
+        }
+      } catch {
+        setError('Kelas gagal dihapus.');
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(`${title}\n\n${message}`)) {
+        void executeDelete();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: () => {
+          void executeDelete();
         },
-      ]
-    );
+      },
+    ]);
   };
 
   if (editing) {

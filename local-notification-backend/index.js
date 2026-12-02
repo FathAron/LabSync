@@ -225,13 +225,11 @@ const getTokensForClassNames = async (classNames) => {
 
   const tokens = [];
   const seenTokens = new Set();
-  let usersWithTokens = 0;
   let usersMissingTokens = 0;
 
   for (const userItem of matchingUsers) {
     const userTokens = await getTokensFromUser(userItem);
     if (userTokens.length > 0) {
-      usersWithTokens += 1;
       for (const item of userTokens) {
         if (!seenTokens.has(item.token)) {
           seenTokens.add(item.token);
@@ -504,7 +502,7 @@ const sendExpoPush = async (tokens, notification) => {
       if (receiptResult.failed > 0) {
         console.warn('[EXPO RECEIPT WARNING] Detail error FCM:', receiptResult.errors);
       }
-    } catch (receiptErr) {
+    } catch {
       console.log('\n[EXPO RECEIPT]\nDelivered: (Pending)\nFailed: 0');
     }
   }
@@ -719,13 +717,18 @@ const handleLeaveReviewed = async (leaveId, leave) => {
 const watchSessions = () => {
   const previousDocuments = new Map();
   let initialized = false;
+  let stopped = false;
+  let activeUnsubscribe = null;
+  let reconnectTimer = null;
   let resolveReady;
   const ready = new Promise((resolve) => {
     resolveReady = resolve;
   });
 
   const setupListener = () => {
-    return db.collection('sessions').onSnapshot(
+    if (stopped) return;
+    activeUnsubscribe?.();
+    activeUnsubscribe = db.collection('sessions').onSnapshot(
       (snapshot) => {
         if (!initialized) {
           snapshot.docs.forEach((document) => {
@@ -803,8 +806,10 @@ const watchSessions = () => {
           initialized = true;
           resolveReady();
         }
+        if (stopped || reconnectTimer) return;
         console.log('[SESSION LISTENER] Menjadwalkan reconnect dalam 5 detik...');
-        setTimeout(() => {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
           console.log('[SESSION LISTENER] Reconnecting session listener...');
           setupListener();
         }, 5000);
@@ -812,20 +817,36 @@ const watchSessions = () => {
     );
   };
 
-  const unsubscribe = setupListener();
-  return { unsubscribe, ready };
+  setupListener();
+  return {
+    unsubscribe: () => {
+      stopped = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      activeUnsubscribe?.();
+      activeUnsubscribe = null;
+    },
+    ready,
+  };
 };
 
 const watchLeaveRequests = () => {
   const previousDocuments = new Map();
   let initialized = false;
+  let stopped = false;
+  let activeUnsubscribe = null;
+  let reconnectTimer = null;
   let resolveReady;
   const ready = new Promise((resolve) => {
     resolveReady = resolve;
   });
 
   const setupListener = () => {
-    return db.collection('leaveRequests').onSnapshot(
+    if (stopped) return;
+    activeUnsubscribe?.();
+    activeUnsubscribe = db.collection('leaveRequests').onSnapshot(
       (snapshot) => {
         if (!initialized) {
           snapshot.docs.forEach((document) => {
@@ -876,8 +897,10 @@ const watchLeaveRequests = () => {
           initialized = true;
           resolveReady();
         }
+        if (stopped || reconnectTimer) return;
         console.log('[LEAVE LISTENER] Menjadwalkan reconnect dalam 5 detik...');
-        setTimeout(() => {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
           console.log('[LEAVE LISTENER] Reconnecting leave listener...');
           setupListener();
         }, 5000);
@@ -885,8 +908,19 @@ const watchLeaveRequests = () => {
     );
   };
 
-  const unsubscribe = setupListener();
-  return { unsubscribe, ready };
+  setupListener();
+  return {
+    unsubscribe: () => {
+      stopped = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      activeUnsubscribe?.();
+      activeUnsubscribe = null;
+    },
+    ready,
+  };
 };
 
 const handleFineCreated = async (invoiceId, invoice) => {
@@ -920,13 +954,18 @@ const handleFineCreated = async (invoiceId, invoice) => {
 
 const watchAttendance = () => {
   let initialized = false;
+  let stopped = false;
+  let activeUnsubscribe = null;
+  let reconnectTimer = null;
   let resolveReady;
   const ready = new Promise((resolve) => {
     resolveReady = resolve;
   });
 
   const setupListener = () => {
-    return db.collection('attendance').onSnapshot(
+    if (stopped) return;
+    activeUnsubscribe?.();
+    activeUnsubscribe = db.collection('attendance').onSnapshot(
       (snapshot) => {
         if (!initialized) {
           initialized = true;
@@ -965,26 +1004,44 @@ const watchAttendance = () => {
           initialized = true;
           resolveReady();
         }
-        setTimeout(() => {
+        if (stopped || reconnectTimer) return;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
           setupListener();
         }, 5000);
       }
     );
   };
 
-  const unsubscribe = setupListener();
-  return { unsubscribe, ready };
+  setupListener();
+  return {
+    unsubscribe: () => {
+      stopped = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      activeUnsubscribe?.();
+      activeUnsubscribe = null;
+    },
+    ready,
+  };
 };
 
 const watchFineInvoices = () => {
   let initialized = false;
+  let stopped = false;
+  let activeUnsubscribe = null;
+  let reconnectTimer = null;
   let resolveReady;
   const ready = new Promise((resolve) => {
     resolveReady = resolve;
   });
 
   const setupListener = () => {
-    return db.collection('fineInvoices').onSnapshot(
+    if (stopped) return;
+    activeUnsubscribe?.();
+    activeUnsubscribe = db.collection('fineInvoices').onSnapshot(
       (snapshot) => {
         if (!initialized) {
           initialized = true;
@@ -1010,15 +1067,28 @@ const watchFineInvoices = () => {
           initialized = true;
           resolveReady();
         }
-        setTimeout(() => {
+        if (stopped || reconnectTimer) return;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
           setupListener();
         }, 5000);
       }
     );
   };
 
-  const unsubscribe = setupListener();
-  return { unsubscribe, ready };
+  setupListener();
+  return {
+    unsubscribe: () => {
+      stopped = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      activeUnsubscribe?.();
+      activeUnsubscribe = null;
+    },
+    ready,
+  };
 };
 
 const start = async () => {

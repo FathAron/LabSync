@@ -300,6 +300,11 @@ const LaboratoryManagementModal = ({
       return;
     }
 
+    if (parsedLat === 0 && parsedLng === 0) {
+      setError('Koordinat GPS (0, 0) belum valid. Ambil titik lokasi laboratorium sebenarnya.');
+      return;
+    }
+
     if (
       !radiusMeters.trim() ||
       !Number.isFinite(parsedRadius) ||
@@ -311,6 +316,7 @@ const LaboratoryManagementModal = ({
     }
 
     if (
+      !gracePeriodMinutes.trim() ||
       !Number.isInteger(parsedGracePeriod) ||
       parsedGracePeriod < 0
     ) {
@@ -340,6 +346,8 @@ const LaboratoryManagementModal = ({
         gracePeriodMinutes: parsedGracePeriod,
         ...(parsedFineAmount !== undefined
           ? { fineAmount: Math.round(parsedFineAmount) }
+          : selectedLab
+          ? { fineAmount: null }
           : {}),
         description: description.trim(),
       };

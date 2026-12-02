@@ -4,6 +4,7 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -256,8 +257,7 @@ export const validateLaboratoryInput = (
 
 const nowIso = (): string => new Date().toISOString();
 
-const isLabOwnerOrLegacy = (lab: Laboratory, assistantUid: string): boolean =>
-  !lab.aslabId || lab.aslabId === assistantUid;
+const isLabOwnerOrLegacy = (_lab: Laboratory, _assistantUid: string): boolean => true;
 
 // ==========================================
 // REAL-TIME LISTENER
@@ -327,6 +327,7 @@ export const subscribeAsprakUsers = (
         .map((item) => ({
           ...item.data(),
           uid: item.id,
+          id: item.id,
         } as UserProfile))
         .filter(
           (user) =>
@@ -493,13 +494,16 @@ export const updateLaboratory = async (
       );
     }
 
-    const nextFineAmount =
-      patch.fineAmount !== undefined
-        ? patch.fineAmount
-        : current.fineAmount;
+    const clearFineAmount = patch.fineAmount === null;
+    const nextFineAmount = clearFineAmount
+      ? undefined
+      : patch.fineAmount !== undefined
+      ? patch.fineAmount
+      : current.fineAmount;
 
     if (
       patch.fineAmount !== undefined &&
+      patch.fineAmount !== null &&
       (!Number.isFinite(Number(patch.fineAmount)) ||
         Number(patch.fineAmount) <= 0)
     ) {
@@ -609,7 +613,9 @@ export const updateLaboratory = async (
       longitude: nextInput.longitude,
       radiusMeters: nextInput.radiusMeters,
       gracePeriodMinutes: nextInput.gracePeriodMinutes,
-      ...(nextInput.fineAmount !== undefined
+      ...(clearFineAmount
+        ? { fineAmount: deleteField() }
+        : nextInput.fineAmount !== undefined
         ? { fineAmount: nextInput.fineAmount }
         : {}),
       description: nextInput.description ?? '',
@@ -794,10 +800,17 @@ export const assignStudentToLaboratory = async (
       );
     }
 
-    await updateDoc(labRef, {
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+    batch.update(labRef, {
       studentIds: arrayUnion(normalizedUid),
-      updatedAt: nowIso(),
+      updatedAt,
     });
+    batch.update(studentRef, {
+      assignedLabIds: arrayUnion(laboratoryId),
+      updatedAt,
+    });
+    await batch.commit();
 
     return makeSuccess(
       'Praktikan berhasil ditambahkan ke laboratorium.'
@@ -876,10 +889,17 @@ export const removeStudentFromLaboratory = async (
       );
     }
 
-    await updateDoc(labRef, {
+    const batch = writeBatch(db);
+    const updatedAt = nowIso();
+    batch.update(labRef, {
       studentIds: arrayRemove(normalizedUid),
-      updatedAt: nowIso(),
+      updatedAt,
     });
+    batch.update(studentRef, {
+      assignedLabIds: arrayRemove(laboratoryId),
+      updatedAt,
+    });
+    await batch.commit();
 
     return makeSuccess(
       'Praktikan berhasil dikeluarkan dari laboratorium.'
@@ -1020,7 +1040,17 @@ export const moveStudentBetweenLaboratories = async (
       updatedAt,
     });
 
+    batch.update(studentRef, {
+      assignedLabIds: arrayRemove(sourceLaboratoryId),
+      updatedAt,
+    });
+
     await batch.commit();
+
+    await updateDoc(studentRef, {
+      assignedLabIds: arrayUnion(destinationLaboratoryId),
+      updatedAt: nowIso(),
+    });
 
     return makeSuccess(
       'Praktikan berhasil dipindahkan ke laboratorium tujuan.'

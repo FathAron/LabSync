@@ -196,7 +196,10 @@ const applyTransactionUpdateIdempotent = async ({
       invoiceRef &&
       invoiceSnap?.exists &&
       currentInvoice?.status !== 'WAIVED' &&
-      (!currentInvoice?.latestOrderId || currentInvoice.latestOrderId === orderId)
+      currentInvoice?.status !== 'PAID' &&
+      (paymentStatus === 'success' ||
+        !currentInvoice?.latestOrderId ||
+        currentInvoice.latestOrderId === orderId)
     ) {
       tx.update(invoiceRef, {
         status: invoiceStatus,
@@ -434,11 +437,20 @@ const createPaymentHttpServer = ({
           updatedAt: nowIso,
         };
 
-        await db.collection('paymentTransactions').doc(orderId).set(txDoc);
-        await invoiceRef.update({
-          status: 'PENDING',
-          latestOrderId: orderId,
-          updatedAt: nowIso,
+        await db.runTransaction(async (tx) => {
+          const freshInvSnap = await tx.get(invoiceRef);
+          if (freshInvSnap.exists) {
+            const freshStatus = String(freshInvSnap.get('status') || '').toUpperCase();
+            if (freshStatus === 'PAID' || freshStatus === 'WAIVED') {
+              throw new Error('INVOICE_ALREADY_SETTLED');
+            }
+          }
+          tx.set(db.collection('paymentTransactions').doc(orderId), txDoc);
+          tx.update(invoiceRef, {
+            status: 'PENDING',
+            latestOrderId: orderId,
+            updatedAt: nowIso,
+          });
         });
 
         sendJson(res, 200, {
@@ -605,6 +617,14 @@ const createPaymentHttpServer = ({
         message: 'Endpoint tidak ditemukan.',
       });
     } catch (error) {
+      if (error && error.message === 'INVOICE_ALREADY_SETTLED') {
+        sendJson(res, 409, {
+          ok: false,
+          errorCode: 'CONFLICT',
+          message: 'Denda ini sudah lunas atau dibebaskan.',
+        });
+        return;
+      }
       console.error('[PAYMENT SERVER]', error);
       sendJson(res, 500, {
         ok: false,

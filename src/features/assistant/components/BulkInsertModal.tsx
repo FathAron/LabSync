@@ -118,6 +118,7 @@ const BulkInsertModal = ({
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const selectedLab = useMemo(
@@ -136,6 +137,7 @@ const BulkInsertModal = ({
     setRows([]);
     setFileName('');
     setError('');
+    setSuccessMsg('');
   };
 
   const handleClose = () => {
@@ -151,6 +153,7 @@ const BulkInsertModal = ({
     setRows([]);
     setFileName('');
     setError('');
+    setSuccessMsg('');
   };
 
   const getRowValidation = (row: ReviewRow): ValidationResult =>
@@ -508,14 +511,17 @@ const BulkInsertModal = ({
       }
 
       if (successCount > 0 && failureCount === 0) {
-        setError(
+        setError('');
+        setSuccessMsg(
           `${successCount} data ${getModeTitle(kind)} berhasil disimpan.`
         );
       } else if (successCount > 0) {
+        setSuccessMsg('');
         setError(
           `${successCount} data berhasil disimpan, ${failureCount} data gagal. Periksa pesan pada setiap baris.`
         );
       } else {
+        setSuccessMsg('');
         setError(
           'Tidak ada data yang berhasil disimpan. Periksa pesan kesalahan setiap baris.'
         );
@@ -755,6 +761,24 @@ const BulkInsertModal = ({
             </Text>
             <Text style={styles.fileCount}>
               {rows.length} baris
+            </Text>
+          </View>
+        ) : null}
+
+        {successMsg ? (
+          <View
+            style={[
+              styles.errorBox,
+              { backgroundColor: colors.successSoft, borderColor: colors.success },
+            ]}
+          >
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={17}
+              color={colors.successDark}
+            />
+            <Text style={[styles.errorText, { color: colors.successDark }]}>
+              {successMsg}
             </Text>
           </View>
         ) : null}

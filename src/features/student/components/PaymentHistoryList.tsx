@@ -192,16 +192,49 @@ const PaymentHistoryList: React.FC<PaymentHistoryListProps> = ({
                       </Text>
                     </Pressable>
                   ) : isPending && invoice.latestOrderId ? (
+                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={isBusy}
+                        onPress={() => onPayInvoice(invoice)}
+                        style={({ pressed }) => [
+                          styles.payButton,
+                          pressed && styles.pressed,
+                          isBusy && styles.disabled,
+                        ]}
+                      >
+                        <Ionicons name="card-outline" size={15} color={colors.primaryText} />
+                        <Text style={styles.payButtonText}>
+                          {isBusy ? 'Memproses...' : 'Lanjutkan Bayar'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => onSyncTransaction(invoice.latestOrderId!)}
+                        style={({ pressed }) => [
+                          styles.syncButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Ionicons name="refresh-outline" size={15} color={colors.mochaDark} />
+                        <Text style={styles.syncButtonText}>Cek Status</Text>
+                      </Pressable>
+                    </View>
+                  ) : invoice.status === 'PENDING' ? (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => onSyncTransaction(invoice.latestOrderId!)}
+                      disabled={isBusy}
+                      onPress={() => onPayInvoice(invoice)}
                       style={({ pressed }) => [
-                        styles.syncButton,
+                        styles.payButton,
                         pressed && styles.pressed,
+                        isBusy && styles.disabled,
                       ]}
                     >
-                      <Ionicons name="refresh-outline" size={15} color={colors.mochaDark} />
-                      <Text style={styles.syncButtonText}>Cek Status</Text>
+                      <Ionicons name="card-outline" size={16} color={colors.primaryText} />
+                      <Text style={styles.payButtonText}>
+                        {isBusy ? 'Memproses...' : 'Bayar Sekarang'}
+                      </Text>
                     </Pressable>
                   ) : invoice.paidAt ? (
                     <Text style={styles.paidDateText}>

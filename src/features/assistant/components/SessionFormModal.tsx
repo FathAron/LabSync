@@ -134,7 +134,7 @@ const SessionFormContent = ({
   const [mainClass, setMainClass] = useState(initialMainClass);
   const [customMainClassInput, setCustomMainClassInput] = useState('');
   const [customMainClasses, setCustomMainClasses] = useState<string[]>([]);
-  const groupCode = initialGroup;
+  const groupCode = mainClass || initialGroup;
 
   const [laboratoryId, setLaboratoryId] = useState(session?.laboratoryId ?? '');
   const [room, setRoom] = useState(session?.room ?? '');

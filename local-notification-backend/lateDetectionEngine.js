@@ -311,6 +311,22 @@ const handleApprovedLeaveExemption = async ({ db, leaveData }) => {
         attendanceStatus: 'EXCUSED',
         lateMinutes: 0,
       });
+    } else if (leaveData?.studentName || leaveData?.className) {
+      tx.set(attendanceRef, {
+        id: docId,
+        sessionId,
+        studentId,
+        studentNim: String(leaveData.studentNim || ''),
+        studentName: String(leaveData.studentName || ''),
+        className: String(leaveData.className || ''),
+        timestamp: String(leaveData.reviewedAt || nowIso),
+        attendedAt: '-',
+        status: 'EXCUSED',
+        attendanceStatus: 'EXCUSED',
+        lateMinutes: 0,
+        notes: 'Izin disetujui asisten',
+        verifiedByServer: true,
+      });
     }
   });
 };
