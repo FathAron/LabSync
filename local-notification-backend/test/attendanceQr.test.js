@@ -1122,6 +1122,20 @@ describe('QR & Manual Attendance Security Engine', () => {
       assert.equal(monitorRes.status, 200);
       assert.equal(monitorRes.body.data.monitoring.presentCount, 1);
       assert.equal(monitorRes.body.data.monitoring.lateCount, 1);
+
+      // 10. Regression: lab & session without fineAmount / gracePeriodMinutes do not crash resolveDefaultFineAmount
+      const noFineSeed = createBaseSeed();
+      delete noFineSeed.laboratories.lab_c1.fineAmount;
+      delete noFineSeed.laboratories.lab_c1.gracePeriodMinutes;
+      const noFineDb = createMockDb(noFineSeed);
+      const chNoFine = await createOrRefreshChallenge({
+        db: noFineDb,
+        uid: 'asprak_1',
+        sessionId: 'sess_1',
+        startSession: true,
+        nowMs: BASE_NOW_MS,
+      });
+      assert.equal(chNoFine.session.gracePeriodMinutes, 15);
     } finally {
       await new Promise((resolve) => srv.server.close(resolve));
     }
