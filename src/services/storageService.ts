@@ -1,8 +1,9 @@
 /**
- * LABSYNC FIREBASE STORAGE SERVICE
+ * LABSYNC FIREBASE & FALLBACK STORAGE SERVICE
  *
  * Mengelola upload dan penghapusan dokumen pendukung izin praktikum.
- * Memvalidasi batas ukuran (maksimal 10 MB per file) dan format (PDF, JPG, PNG).
+ * Mencoba Firebase Storage terlebih dahulu, lalu otomatis fallback ke backend LabSync
+ * apabila Firebase Storage bucket belum diaktifkan di Firebase Console.
  */
 
 import {
@@ -11,7 +12,8 @@ import {
   ref,
   uploadBytes,
 } from 'firebase/storage';
-import { storage } from './firebaseConfig';
+import { resolveAttendanceApiBaseUrlCandidates } from './attendanceQrService';
+import { auth, storage } from './firebaseConfig';
 import type { ApiResponse, LeaveAttachmentMeta } from '../types/models';
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -31,6 +33,130 @@ export interface UploadAttachmentInput {
   mimeType?: string;
   userId: string;
 }
+
+const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      if (!base64) {
+        reject(new Error('EMPTY_BASE64'));
+        return;
+      }
+      resolve(base64);
+    };
+    reader.onerror = () => reject(reader.error || new Error('READER_ERROR'));
+    reader.readAsDataURL(blob);
+  });
+
+const uploadViaBackendFallback = async ({
+  blob,
+  name,
+  mimeType,
+}: {
+  blob: Blob;
+  name: string;
+  mimeType: string;
+}): Promise<ApiResponse<LeaveAttachmentMeta>> => {
+  const candidates = resolveAttendanceApiBaseUrlCandidates();
+  const currentUser = auth?.currentUser;
+
+  if (candidates.length === 0 || !currentUser) {
+    return {
+      ok: false,
+      success: false,
+      message:
+        'Firebase Storage belum aktif di Firebase Console dan backend LabSync tidak tersedia.',
+      errorCode: 'INTERNAL_ERROR',
+    };
+  }
+
+  let idToken = '';
+  try {
+    idToken = await currentUser.getIdToken();
+  } catch {
+    return {
+      ok: false,
+      success: false,
+      message: 'Sesi login gagal diverifikasi saat mengunggah lampiran.',
+      errorCode: 'UNAUTHENTICATED',
+    };
+  }
+
+  const base64Data = await blobToBase64(blob);
+
+  for (const baseUrl of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch(`${baseUrl}/api/attendance/leave-attachments`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fileName: name,
+          mimeType,
+          base64Data,
+        }),
+        signal: controller.signal,
+      });
+
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        data?: {
+          storagePath: string;
+          fileName: string;
+          fileSize: number;
+          mimeType: string;
+          downloadPath: string;
+          uploadedAt: string;
+        };
+      };
+
+      if (!res.ok || json.ok === false || !json.data) {
+        return {
+          ok: false,
+          success: false,
+          message: json.error || json.message || 'Gagal mengunggah dokumen pendukung ke server.',
+          errorCode: res.status === 400 ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR',
+        };
+      }
+
+      const d = json.data;
+      return {
+        ok: true,
+        success: true,
+        message: 'Dokumen pendukung berhasil diunggah.',
+        data: {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          fileName: d.fileName,
+          fileSize: d.fileSize,
+          mimeType: d.mimeType,
+          storagePath: d.storagePath,
+          downloadUrl: `${baseUrl}${d.downloadPath}`,
+          uploadedAt: d.uploadedAt,
+        },
+      };
+    } catch {
+      // Coba kandidat URL berikutnya
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    ok: false,
+    success: false,
+    message:
+      'Firebase Storage belum diaktifkan dan backend LabSync belum menyala. Pastikan server backend berjalan (`npm start`).',
+    errorCode: 'NETWORK_ERROR',
+  };
+};
 
 export const uploadLeaveAttachment = async ({
   uri,
@@ -78,7 +204,7 @@ export const uploadLeaveAttachment = async ({
       };
     }
 
-    // Ubah file URI lokal menjadi Blob untuk upload ke Firebase Storage
+    // Ubah file URI lokal menjadi Blob
     const response = await fetch(uri);
     const blob = await response.blob();
 
@@ -91,78 +217,86 @@ export const uploadLeaveAttachment = async ({
       };
     }
 
-    const sanitizedName = name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storagePath = `leaveAttachments/${userId}/${Date.now()}_${sanitizedName}`;
-    const storageRef = ref(storage, storagePath);
-
-    const snapshot = await uploadBytes(storageRef, blob, {
-      contentType: detectedMime,
-      customMetadata: {
-        originalName: name,
-        uploadedBy: userId,
-      },
-    });
-
-    let downloadUrl: string | undefined;
+    // 1. Coba Firebase Storage lebih dulu jika bucket dikonfigurasi & aktif
     try {
-      downloadUrl = await getDownloadURL(snapshot.ref);
-    } catch {
-      // Jika downloadUrl tidak dapat dibuat, storagePath tetap tersimpan aman
-      downloadUrl = undefined;
+      const sanitizedName = name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const storagePath = `leaveAttachments/${userId}/${Date.now()}_${sanitizedName}`;
+      const storageRef = ref(storage, storagePath);
+
+      const snapshot = await uploadBytes(storageRef, blob, {
+        contentType: detectedMime,
+        customMetadata: {
+          originalName: name,
+          uploadedBy: userId,
+        },
+      });
+
+      let downloadUrl: string | undefined;
+      try {
+        downloadUrl = await getDownloadURL(snapshot.ref);
+      } catch {
+        downloadUrl = undefined;
+      }
+
+      return {
+        ok: true,
+        success: true,
+        message: 'File berhasil diunggah ke penyimpanan cloud.',
+        data: {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          fileName: name,
+          fileSize: blob.size || size || 0,
+          mimeType: detectedMime,
+          storagePath,
+          downloadUrl,
+          uploadedAt: new Date().toISOString(),
+        },
+      };
+    } catch (firebaseErr: unknown) {
+      console.warn('[StorageService] Firebase Storage gagal, beralih ke fallback backend:', firebaseErr);
+      // 2. Fallback ke server lokal backend agar upload tetap bekerja saat Firebase Storage Console belum aktif
+      return await uploadViaBackendFallback({
+        blob,
+        name,
+        mimeType: detectedMime,
+      });
     }
-
-    const attachment: LeaveAttachmentMeta = {
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      fileName: name,
-      fileSize: blob.size || size || 0,
-      mimeType: detectedMime,
-      storagePath,
-      downloadUrl,
-      uploadedAt: new Date().toISOString(),
-    };
-
-    return {
-      ok: true,
-      success: true,
-      message: 'File berhasil diunggah ke penyimpanan cloud.',
-      data: attachment,
-    };
   } catch (error: unknown) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
     console.warn('[StorageService] Gagal mengunggah lampiran:', error);
-
-    if (errorMsg.toLowerCase().includes('storage/unauthorized')) {
-      return {
-        ok: false,
-        success: false,
-        message: 'Akses Firebase Storage ditolak. Periksa Storage Security Rules.',
-        errorCode: 'FORBIDDEN',
-      };
-    }
-
-    if (errorMsg.toLowerCase().includes('storage/bucket-not-found') || errorMsg.includes('unconfigured')) {
-      return {
-        ok: false,
-        success: false,
-        message: 'Layanan Firebase Storage belum aktif di Firebase Console. Hubungi administrator.',
-        errorCode: 'INTERNAL_ERROR',
-      };
-    }
-
     return {
       ok: false,
       success: false,
-      message: 'Gagal mengunggah dokumen pendukung. Periksa koneksi internet Anda.',
+      message: 'Gagal membaca atau mengunggah dokumen pendukung. Coba pilih ulang file.',
       errorCode: 'INTERNAL_ERROR',
     };
   }
 };
 
-/** Menghapus file orphan dari Storage jika pembuatan izin di Firestore gagal */
+/** Menghapus file orphan dari Storage atau backend lokal jika pembuatan izin di Firestore gagal */
 export const deleteLeaveAttachmentFile = async (
   storagePath: string
 ): Promise<void> => {
   if (!storagePath) return;
+
+  if (storagePath.startsWith('local-leave/')) {
+    const fileId = storagePath.slice('local-leave/'.length);
+    const candidates = resolveAttendanceApiBaseUrlCandidates();
+    const token = await auth?.currentUser?.getIdToken().catch(() => '');
+    if (!fileId || !token || candidates.length === 0) return;
+    for (const baseUrl of candidates) {
+      try {
+        await fetch(`${baseUrl}/api/attendance/leave-attachments/${encodeURIComponent(fileId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return;
+      } catch {
+        // Lanjut ke kandidat berikutnya
+      }
+    }
+    return;
+  }
+
   try {
     const storageRef = ref(storage, storagePath);
     await deleteObject(storageRef);

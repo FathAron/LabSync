@@ -1,4 +1,7 @@
+const crypto = require('crypto');
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const { URL } = require('url');
 const {
   AttendanceEngineError,
@@ -10,6 +13,16 @@ const {
 } = require('./attendanceEngine');
 
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_ATTACHMENT_BINARY_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_ATTACHMENT_BODY_BYTES = 15 * 1024 * 1024; // ~14 MB base64 + JSON envelope
+const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, 'uploads', 'leave-attachments');
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
 
 const resolveCorsOrigin = () => {
   const configured = String(process.env.CORS_ALLOWED_ORIGIN || '').trim();
@@ -22,21 +35,21 @@ const sendJson = (res, statusCode, payload) => {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Cache-Control': 'no-store',
     ...(allowOrigin !== '*' ? { Vary: 'Origin' } : {}),
   });
   res.end(JSON.stringify(payload));
 };
 
-const readJsonBody = (req) =>
+const readJsonBody = (req, maxBytes = MAX_BODY_BYTES) =>
   new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;
 
     req.on('data', (chunk) => {
       totalBytes += chunk.length;
-      if (totalBytes > MAX_BODY_BYTES) {
+      if (totalBytes > maxBytes) {
         reject(new AttendanceEngineError(413, 'PAYLOAD_TOO_LARGE', 'Ukuran payload terlalu besar.'));
         req.destroy();
         return;
@@ -97,11 +110,26 @@ const getClientIp = (req) => {
   return req.socket?.remoteAddress || 'unknown';
 };
 
+const safeFileId = (rawId) => {
+  const clean = String(rawId || '').trim();
+  return /^[a-f0-9]{16,48}$/.test(clean) ? clean : '';
+};
+
+const safeAttachmentTokenMatch = (expected, actual) => {
+  if (typeof expected !== 'string' || typeof actual !== 'string' || !expected || !actual) {
+    return false;
+  }
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
 const createAttendanceRequestHandler = ({
   db,
   auth,
   rateLimiter = createRateLimiter(),
   nowProvider = () => Date.now(),
+  uploadsDir = DEFAULT_UPLOADS_DIR,
 }) => {
   return async (req, res) => {
     if (req.method === 'OPTIONS') {
@@ -123,6 +151,49 @@ const createAttendanceRequestHandler = ({
         status: 'UP',
         timestamp: new Date(nowProvider()).toISOString(),
       });
+      return true;
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/api/attendance/leave-attachments/file/')) {
+      const rawFileId = decodeURIComponent(
+        pathname.slice('/api/attendance/leave-attachments/file/'.length)
+      );
+      const fileId = safeFileId(rawFileId);
+      const token = String(urlObj.searchParams.get('token') || '').trim();
+
+      if (!fileId || !token) {
+        sendJson(res, 404, { ok: false, code: 'NOT_FOUND', error: 'Dokumen tidak ditemukan.' });
+        return true;
+      }
+
+      const metaPath = path.join(uploadsDir, `${fileId}.meta.json`);
+      const dataPath = path.join(uploadsDir, `${fileId}.bin`);
+      if (!fs.existsSync(metaPath) || !fs.existsSync(dataPath)) {
+        sendJson(res, 404, { ok: false, code: 'NOT_FOUND', error: 'Dokumen tidak ditemukan.' });
+        return true;
+      }
+
+      try {
+        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (!safeAttachmentTokenMatch(meta.readToken, token)) {
+          sendJson(res, 403, { ok: false, code: 'FORBIDDEN', error: 'Akses dokumen ditolak.' });
+          return true;
+        }
+        const buf = fs.readFileSync(dataPath);
+        const allowOrigin = resolveCorsOrigin();
+        const safeName = String(meta.fileName || 'lampiran').replace(/["\r\n]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': meta.mimeType || 'application/octet-stream',
+          'Content-Length': buf.length,
+          'Content-Disposition': `inline; filename="${safeName}"`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=3600',
+          'Access-Control-Allow-Origin': allowOrigin,
+        });
+        res.end(buf);
+      } catch {
+        sendJson(res, 500, { ok: false, code: 'INTERNAL_ERROR', error: 'Gagal membaca dokumen.' });
+      }
       return true;
     }
 
@@ -224,6 +295,103 @@ const createAttendanceRequestHandler = ({
           message: 'Presensi berhasil dicatat.',
           data: result,
         });
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/attendance/leave-attachments') {
+        const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+        const fileName = String(body.fileName || '').trim();
+        const mimeType = String(body.mimeType || '').trim().toLowerCase();
+        const base64Data = String(body.base64Data || '')
+          .replace(/^data:[^;]+;base64,/i, '')
+          .trim();
+
+        if (!fileName || !base64Data) {
+          throw new AttendanceEngineError(
+            400,
+            'VALIDATION_ERROR',
+            'Nama file dan isi dokumen wajib dikirim.'
+          );
+        }
+
+        if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(mimeType)) {
+          throw new AttendanceEngineError(
+            400,
+            'VALIDATION_ERROR',
+            'Format file tidak didukung. Harap unggah file PDF, JPG, atau PNG.'
+          );
+        }
+
+        const buffer = Buffer.from(base64Data, 'base64');
+        if (!buffer.length || buffer.length > MAX_ATTACHMENT_BINARY_BYTES) {
+          throw new AttendanceEngineError(
+            400,
+            'VALIDATION_ERROR',
+            'Ukuran file tidak valid atau melebihi 10 MB.'
+          );
+        }
+
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        const fileId = crypto.randomBytes(12).toString('hex');
+        const readToken = crypto.randomBytes(18).toString('base64url');
+        const cleanName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'lampiran';
+
+        const meta = {
+          fileId,
+          ownerUid: uid,
+          fileName: cleanName,
+          mimeType,
+          fileSize: buffer.length,
+          readToken,
+          uploadedAt: new Date(nowMs).toISOString(),
+        };
+
+        fs.writeFileSync(path.join(uploadsDir, `${fileId}.bin`), buffer);
+        fs.writeFileSync(path.join(uploadsDir, `${fileId}.meta.json`), JSON.stringify(meta));
+
+        sendJson(res, 200, {
+          ok: true,
+          message: 'Dokumen pendukung berhasil diunggah.',
+          data: {
+            storagePath: `local-leave/${fileId}`,
+            fileName: cleanName,
+            fileSize: buffer.length,
+            mimeType,
+            downloadPath: `/api/attendance/leave-attachments/file/${fileId}?token=${encodeURIComponent(
+              readToken
+            )}`,
+            uploadedAt: meta.uploadedAt,
+          },
+        });
+        return true;
+      }
+
+      if (req.method === 'DELETE' && pathname.startsWith('/api/attendance/leave-attachments/')) {
+        const rawFileId = decodeURIComponent(
+          pathname.slice('/api/attendance/leave-attachments/'.length)
+        );
+        const fileId = safeFileId(rawFileId);
+        if (!fileId) {
+          sendJson(res, 404, { ok: false, code: 'NOT_FOUND', error: 'Dokumen tidak ditemukan.' });
+          return true;
+        }
+        const metaPath = path.join(uploadsDir, `${fileId}.meta.json`);
+        const dataPath = path.join(uploadsDir, `${fileId}.bin`);
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          if (meta.ownerUid !== uid) {
+            throw new AttendanceEngineError(
+              403,
+              'FORBIDDEN',
+              'Anda tidak memiliki izin menghapus file ini.'
+            );
+          }
+          fs.unlinkSync(metaPath);
+        }
+        if (fs.existsSync(dataPath)) {
+          fs.unlinkSync(dataPath);
+        }
+        sendJson(res, 200, { ok: true, message: 'Lampiran dihapus.' });
         return true;
       }
 
