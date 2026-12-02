@@ -5,6 +5,7 @@ const {
   QR_TTL_MS,
   QR_GRACE_OVERLAP_MS,
   MANUAL_CODE_TTL_MS,
+  MAX_INVALID_ATTEMPTS,
   MAX_GPS_ACCURACY_METERS,
   MAX_LOCATION_AGE_MS,
   AttendanceEngineError,
@@ -903,5 +904,226 @@ describe('QR & Manual Attendance Security Engine', () => {
         }),
       (err) => err.code === 'LAB_GEOFENCE_NOT_CONFIGURED'
     );
+  });
+
+  it('enforces HTTP health check, auth guards, X-Forwarded-For & QR brute-force limits, payload forgery immunity, and server restart recovery', async () => {
+    const baseSeed = createBaseSeed();
+    baseSeed.users.student_3 = {
+      uid: 'student_3',
+      name: 'Bima',
+      role: 'student',
+      nim: '1301220003',
+      className: 'C',
+      classCode: 'C',
+    };
+    const db = createMockDb(baseSeed);
+    const auth = {
+      async verifyIdToken(token) {
+        if (token === 'token-asprak') return { uid: 'asprak_1' };
+        if (token === 'token-student') return { uid: 'student_1' };
+        if (token === 'token-student-2') return { uid: 'student_2' };
+        if (token === 'token-student-3') return { uid: 'student_3' };
+        throw new Error('invalid token');
+      },
+    };
+
+    const startTestServer = async (nowMsValue = BASE_NOW_MS) => {
+      const server = createAttendanceHttpServer({
+        db,
+        auth,
+        nowProvider: () => nowMsValue,
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      return { server, port };
+    };
+
+    const requestHttp = (port, method, path, { token, body, headers = {} } = {}) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path,
+            method,
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(body ? { 'Content-Type': 'application/json' } : {}),
+              ...headers,
+            },
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode,
+                body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        if (body) req.write(JSON.stringify(body));
+        req.end();
+      });
+
+    let srv = await startTestServer(BASE_NOW_MS);
+
+    try {
+      // 1. Health endpoint accessible cleanly without token or secrets
+      const health = await requestHttp(srv.port, 'GET', '/api/attendance/health');
+      assert.equal(health.status, 200);
+      assert.equal(health.body.ok, true);
+      assert.equal(health.body.status, 'UP');
+      assert.equal(JSON.stringify(health.body).includes('qrToken'), false);
+
+      // 2. Auth mandatory on challenge / verify / submit
+      const noAuthVerify = await requestHttp(srv.port, 'POST', '/api/attendance/verify', {
+        body: { method: 'MANUAL_CODE', manualCode: '123456' },
+      });
+      assert.equal(noAuthVerify.status, 401);
+      assert.equal(noAuthVerify.body.code, 'UNAUTHENTICATED');
+
+      const noAuthSubmit = await requestHttp(srv.port, 'POST', '/api/attendance/submit', {
+        body: { method: 'MANUAL_CODE', manualCode: '123456' },
+      });
+      assert.equal(noAuthSubmit.status, 401);
+
+      // 3. Asprak creates challenge (Device 1)
+      const chRes = await requestHttp(srv.port, 'POST', '/api/attendance/challenge', {
+        token: 'token-asprak',
+        body: { sessionId: 'sess_1', startSession: true },
+      });
+      assert.equal(chRes.status, 200);
+      const qrPayload = chRes.body.data.qrPayload;
+      const manualCode = chRes.body.data.manualCode;
+
+      // 4. Refresh QR keeps exact same sessionId (no duplicate sessions)
+      const refreshRes = await requestHttp(srv.port, 'POST', '/api/attendance/challenge', {
+        token: 'token-asprak',
+        body: { sessionId: 'sess_1', forceRefreshQr: true },
+      });
+      assert.equal(refreshRes.status, 200);
+      assert.equal(refreshRes.body.data.sessionId, 'sess_1');
+      assert.equal((await db.collection('sessions').get()).size, 1);
+
+      // 5. Rotating spoofed X-Forwarded-For cannot evade per-account brute force rate limit
+      for (let i = 0; i < MAX_INVALID_ATTEMPTS; i += 1) {
+        const badCodeRes = await requestHttp(srv.port, 'POST', '/api/attendance/verify', {
+          token: 'token-student-2',
+          headers: { 'X-Forwarded-For': `198.51.100.${i + 1}` },
+          body: {
+            method: 'MANUAL_CODE',
+            manualCode: '000000',
+            sessionId: 'sess_1',
+            location: makeGpsPoint(8, BASE_NOW_MS),
+          },
+        });
+        assert.equal(badCodeRes.status, 403);
+      }
+      const blockedBrute = await requestHttp(srv.port, 'POST', '/api/attendance/verify', {
+        token: 'token-student-2',
+        headers: { 'X-Forwarded-For': '198.51.100.99' },
+        body: {
+          method: 'MANUAL_CODE',
+          manualCode: '000000',
+          sessionId: 'sess_1',
+          location: makeGpsPoint(8, BASE_NOW_MS),
+        },
+      });
+      assert.equal(blockedBrute.status, 429);
+      assert.equal(blockedBrute.body.code, 'RATE_LIMITED');
+
+      // 6. Invalid QR token guessing is also rate-limited
+      for (let i = 0; i < MAX_INVALID_ATTEMPTS; i += 1) {
+        const badQr = await requestHttp(srv.port, 'POST', '/api/attendance/verify', {
+          token: 'token-student-3',
+          body: {
+            method: 'QR',
+            qrData: `labsync://attendance?v=2&s=sess_1&t=forged_token_number_${i}`,
+            location: makeGpsPoint(8, BASE_NOW_MS),
+          },
+        });
+        assert.equal(badQr.status, 403);
+        assert.equal(badQr.body.code, 'INVALID_QR_TOKEN');
+      }
+      const blockedQr = await requestHttp(srv.port, 'POST', '/api/attendance/verify', {
+        token: 'token-student-3',
+        body: {
+          method: 'QR',
+          qrData: 'labsync://attendance?v=2&s=sess_1&t=forged_token_number_final',
+          location: makeGpsPoint(8, BASE_NOW_MS),
+        },
+      });
+      assert.equal(blockedQr.status, 429);
+      assert.equal(blockedQr.body.code, 'RATE_LIMITED');
+
+      // 7. Simulate server stop/crash & restart recovery
+      const oldPort = srv.port;
+      await new Promise((resolve) => srv.server.close(resolve));
+      await assert.rejects(() =>
+        requestHttp(oldPort, 'GET', '/api/attendance/health')
+      );
+
+      // Restart fresh server on shared Firestore persistence 25 minutes later
+      srv = await startTestServer(BASE_NOW_MS + 25 * 60 * 1000); // 25 min past start -> LATE on server!
+
+      // 7b. Pre-restart QR token older than 60s is STILL rejected across restart (410 TOKEN_EXPIRED)
+      const expiredAfterRestart = await requestHttp(srv.port, 'POST', '/api/attendance/submit', {
+        token: 'token-student',
+        body: {
+          method: 'QR',
+          qrData: refreshRes.body.data.qrPayload,
+          location: makeGpsPoint(15, BASE_NOW_MS + 25 * 60 * 1000),
+        },
+      });
+      assert.equal(expiredAfterRestart.status, 410);
+      assert.equal(expiredAfterRestart.body.code, 'TOKEN_EXPIRED');
+
+      // 7c. Asprak refreshes QR on restarted server cleanly
+      const postRestartRefresh = await requestHttp(srv.port, 'POST', '/api/attendance/challenge', {
+        token: 'token-asprak',
+        body: { sessionId: 'sess_1', forceRefreshQr: true },
+      });
+      assert.equal(postRestartRefresh.status, 200);
+
+      // 8. Forgery attack test: client tries overriding studentId, attendanceStatus, lateMinutes, timestamp, distanceMeters
+      const submitRes = await requestHttp(srv.port, 'POST', '/api/attendance/submit', {
+        token: 'token-student',
+        body: {
+          method: 'QR',
+          qrData: postRestartRefresh.body.data.qrPayload,
+          studentId: 'forged_other_student',
+          attendanceStatus: 'ON_TIME',
+          lateMinutes: 0,
+          timestamp: '2020-01-01T00:00:00.000Z',
+          location: {
+            ...makeGpsPoint(15, BASE_NOW_MS + 25 * 60 * 1000),
+            distanceMeters: 1,
+          },
+        },
+      });
+      assert.equal(submitRes.status, 200);
+      assert.equal(submitRes.body.data.record.studentId, 'student_1');
+      assert.equal(submitRes.body.data.record.attendanceStatus, 'LATE');
+      assert.ok(submitRes.body.data.record.lateMinutes > 0);
+      assert.ok(submitRes.body.data.record.distanceMeters >= 12);
+      assert.notEqual(submitRes.body.data.record.timestamp, '2020-01-01T00:00:00.000Z');
+
+      // Suppress unused warning on initial qrPayload/manualCode (verifying initial payload differs after refresh)
+      assert.notEqual(qrPayload, refreshRes.body.data.qrPayload);
+      assert.equal(manualCode, refreshRes.body.data.manualCode);
+
+      // 9. Device 1 Asprak polls challenge/monitoring and sees student_1 attendance immediately
+      const monitorRes = await requestHttp(srv.port, 'GET', '/api/attendance/challenge/sess_1', {
+        token: 'token-asprak',
+      });
+      assert.equal(monitorRes.status, 200);
+      assert.equal(monitorRes.body.data.monitoring.presentCount, 1);
+      assert.equal(monitorRes.body.data.monitoring.lateCount, 1);
+    } finally {
+      await new Promise((resolve) => srv.server.close(resolve));
+    }
   });
 });

@@ -667,15 +667,31 @@ const resolveTargetChallengeAndValidate = async ({
 }) => {
   const normalizedMethod = String(method || '').trim().toUpperCase();
   const limitKey = `${uid}:${clientIp || 'unknown'}`;
+  const accountLimitKey = `uid:${uid}`;
+
+  const assertWithinAttemptLimit = () => {
+    if (!rateLimiter) return;
+    rateLimiter.assertAllowed(accountLimitKey, nowMs);
+    rateLimiter.assertAllowed(limitKey, nowMs);
+  };
+
+  const recordFailedAttempt = () => {
+    if (!rateLimiter) return MAX_INVALID_ATTEMPTS;
+    const accountRemaining = rateLimiter.recordFailure(accountLimitKey, nowMs);
+    const ipRemaining = rateLimiter.recordFailure(limitKey, nowMs);
+    return Math.min(accountRemaining, ipRemaining);
+  };
 
   let targetSessionId = String(sessionId || '').trim();
   let suppliedQrToken = String(qrToken || '').trim();
   let suppliedManualCode = null;
 
   if (normalizedMethod === 'QR') {
+    assertWithinAttemptLimit();
     if (qrData) {
       const parsed = parseQrPayload(qrData);
       if (!parsed) {
+        recordFailedAttempt();
         throw new AttendanceEngineError(
           400,
           'INVALID_QR_FORMAT',
@@ -683,6 +699,7 @@ const resolveTargetChallengeAndValidate = async ({
         );
       }
       if (targetSessionId && targetSessionId !== parsed.sessionId) {
+        recordFailedAttempt();
         throw new AttendanceEngineError(
           403,
           'TOKEN_SESSION_MISMATCH',
@@ -694,6 +711,7 @@ const resolveTargetChallengeAndValidate = async ({
     }
 
     if (!targetSessionId || !suppliedQrToken) {
+      recordFailedAttempt();
       throw new AttendanceEngineError(
         400,
         'INVALID_QR_FORMAT',
@@ -701,9 +719,7 @@ const resolveTargetChallengeAndValidate = async ({
       );
     }
   } else if (normalizedMethod === 'MANUAL_CODE' || normalizedMethod === 'MANUAL') {
-    if (rateLimiter) {
-      rateLimiter.assertAllowed(limitKey, nowMs);
-    }
+    assertWithinAttemptLimit();
 
     suppliedManualCode = normalizeManualCode(manualCode);
     if (!suppliedManualCode) {
@@ -734,7 +750,7 @@ const resolveTargetChallengeAndValidate = async ({
       .get();
 
     if (querySnap.empty) {
-      if (rateLimiter) rateLimiter.recordFailure(limitKey, nowMs);
+      recordFailedAttempt();
       throw new AttendanceEngineError(
         404,
         'INVALID_CODE',
@@ -747,8 +763,8 @@ const resolveTargetChallengeAndValidate = async ({
   }
 
   if (!challengeSnap || !challengeSnap.exists) {
-    if (suppliedManualCode && rateLimiter) {
-      rateLimiter.recordFailure(limitKey, nowMs);
+    if (suppliedManualCode) {
+      recordFailedAttempt();
     }
     throw new AttendanceEngineError(
       404,
@@ -801,6 +817,7 @@ const resolveTargetChallengeAndValidate = async ({
       const matchesPrevious = timingSafeMatch(challengeData.previousQrToken, suppliedQrToken);
 
       if (!matchesCurrent && !matchesPrevious) {
+        recordFailedAttempt();
         throw new AttendanceEngineError(
           403,
           'INVALID_QR_TOKEN',
@@ -822,9 +839,7 @@ const resolveTargetChallengeAndValidate = async ({
     } else {
       const codeMatch = timingSafeMatch(challengeData.manualCode, suppliedManualCode);
       if (!codeMatch) {
-        const remainingAttempts = rateLimiter
-          ? rateLimiter.recordFailure(limitKey, nowMs)
-          : MAX_INVALID_ATTEMPTS;
+        const remainingAttempts = recordFailedAttempt();
         throw new AttendanceEngineError(
           403,
           'INVALID_CODE',
@@ -848,6 +863,7 @@ const resolveTargetChallengeAndValidate = async ({
   }
 
   if (rateLimiter) {
+    rateLimiter.reset(accountLimitKey);
     rateLimiter.reset(limitKey);
   }
 

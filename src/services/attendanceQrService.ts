@@ -3,7 +3,10 @@ import {
   parseLabSyncQrPayload,
   type ParsedLabSyncQr,
 } from '../features/attendance/utils/qrPayload';
-import { resolveBackendBaseUrl } from '../utils/backendUrl';
+import {
+  resolveBackendBaseUrl,
+  resolveBackendBaseUrlCandidates,
+} from '../utils/backendUrl';
 import type {
   ApiErrorCode,
   ApiResponse,
@@ -23,10 +26,18 @@ export interface AttendanceApiErrorDetail {
   accuracyMeters?: number | null;
 }
 
-const DEFAULT_TIMEOUT_MS = 12_000;
+const DEFAULT_TIMEOUT_MS = 6_500;
+const HEALTH_TIMEOUT_MS = 3_500;
+const RETRY_DELAY_MS = 450;
 
 export const resolveAttendanceApiBaseUrl = (): string =>
   resolveBackendBaseUrl(
+    process.env.EXPO_PUBLIC_ATTENDANCE_API_URL,
+    process.env.EXPO_PUBLIC_PAYMENT_API_URL
+  );
+
+export const resolveAttendanceApiBaseUrlCandidates = (): string[] =>
+  resolveBackendBaseUrlCandidates(
     process.env.EXPO_PUBLIC_ATTENDANCE_API_URL,
     process.env.EXPO_PUBLIC_PAYMENT_API_URL
   );
@@ -36,7 +47,9 @@ const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode =>
   if (status === 401 || upper === 'UNAUTHENTICATED' || upper === 'INVALID_AUTH_TOKEN') {
     return 'UNAUTHENTICATED';
   }
-  if (status === 403 || upper === 'FORBIDDEN') return 'FORBIDDEN';
+  if (status === 403 || upper === 'FORBIDDEN' || upper === 'OUTSIDE_GEOFENCE') {
+    return 'FORBIDDEN';
+  }
   if (status === 404 || upper === 'NOT_FOUND' || upper === 'CHALLENGE_NOT_FOUND') {
     return 'NOT_FOUND';
   }
@@ -47,21 +60,96 @@ const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode =>
     }
     return 'CONFLICT';
   }
-      if (status === 400 || status === 410 || status === 422 || status === 429) {
-        return 'VALIDATION_ERROR';
-      }
-      if (status === 403 && upper === 'OUTSIDE_GEOFENCE') {
-        return 'FORBIDDEN';
-      }
-      return 'INTERNAL_ERROR';
+  if (status === 400 || status === 410 || status === 422 || status === 429) {
+    return 'VALIDATION_ERROR';
+  }
+  return 'INTERNAL_ERROR';
+};
+
+const delayMs = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchOnceWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<{ response: Response } | { networkError: true; aborted: boolean }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    return { response };
+  } catch (error) {
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    return { networkError: true, aborted };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function checkAttendanceServerHealth(): Promise<
+  ApiResponse<{ status: string; baseUrl: string; timestamp: string }>
+> {
+  const candidates = resolveAttendanceApiBaseUrlCandidates();
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      success: false,
+      errorCode: 'NETWORK_ERROR',
+      message: 'Server presensi QR belum dikonfigurasi.',
     };
+  }
+
+  let lastAborted = false;
+  for (const baseUrl of candidates) {
+    const probe = await fetchOnceWithTimeout(
+      `${baseUrl}/api/attendance/health`,
+      { method: 'GET' },
+      HEALTH_TIMEOUT_MS
+    );
+    if ('networkError' in probe) {
+      lastAborted = lastAborted || probe.aborted;
+      continue;
+    }
+    const json = (await probe.response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      status?: string;
+      timestamp?: string;
+    };
+    if (probe.response.ok && json.ok) {
+      return {
+        ok: true,
+        success: true,
+        message: 'Server presensi aktif.',
+        data: {
+          status: json.status || 'UP',
+          baseUrl,
+          timestamp: json.timestamp || new Date().toISOString(),
+        },
+      };
+    }
+  }
+
+  const primaryUrl = candidates[0];
+  return {
+    ok: false,
+    success: false,
+    errorCode: 'NETWORK_ERROR',
+    message: lastAborted
+      ? `Koneksi ke server presensi (${primaryUrl}) terlalu lama. Periksa jaringan Wi-Fi atau pastikan backend aktif.`
+      : `Tidak dapat terhubung ke server presensi LabSync (${primaryUrl}). Pastikan backend berjalan pada jaringan yang sama.`,
+  };
+}
 
 async function callAttendanceApi<T>(
   path: string,
   options: { method?: 'GET' | 'POST'; body?: Record<string, unknown> } = {}
 ): Promise<ApiResponse<T>> {
-  const baseUrl = resolveAttendanceApiBaseUrl();
-  if (!baseUrl) {
+  const candidates = resolveAttendanceApiBaseUrlCandidates();
+  if (candidates.length === 0) {
     return {
       ok: false,
       success: false,
@@ -93,61 +181,89 @@ async function callAttendanceApi<T>(
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  const requestInit: RequestInit = {
+    method: options.method ?? 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  };
 
-  try {
-    const response = await fetch(`${baseUrl}${path}`, {
-      method: options.method ?? 'POST',
-      headers: {
-        Authorization: `Bearer ${idToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      signal: controller.signal,
-    });
+  let lastAborted = false;
+  let reachedAnyBaseUrl = false;
+  let lastNetworkBaseUrl = candidates[0];
 
-    const json = (await response.json().catch(() => ({}))) as {
-      ok?: boolean;
-      message?: string;
-      error?: string;
-      code?: string;
-      data?: T;
-    };
+  for (let candidateIdx = 0; candidateIdx < candidates.length; candidateIdx += 1) {
+    const baseUrl = candidates[candidateIdx];
+    const maxAttemptsForCandidate = candidateIdx === 0 ? 2 : 1;
 
-    if (!response.ok || json.ok === false) {
-      const errorMessage =
-        json.error ||
-        json.message ||
-        'Permintaan presensi gagal diproses oleh server.';
+    for (let attempt = 1; attempt <= maxAttemptsForCandidate; attempt += 1) {
+      const result = await fetchOnceWithTimeout(
+        `${baseUrl}${path}`,
+        requestInit,
+        DEFAULT_TIMEOUT_MS
+      );
+
+      if ('networkError' in result) {
+        lastAborted = result.aborted;
+        lastNetworkBaseUrl = baseUrl;
+        if (attempt < maxAttemptsForCandidate) {
+          await delayMs(RETRY_DELAY_MS);
+        }
+        continue;
+      }
+
+      reachedAnyBaseUrl = true;
+      const { response } = result;
+      const json = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        code?: string;
+        data?: T;
+      };
+
+      if (!response.ok || json.ok === false) {
+        const errorMessage =
+          json.error ||
+          json.message ||
+          'Permintaan presensi gagal diproses oleh server.';
+        return {
+          ok: false,
+          success: false,
+          errorCode: mapHttpErrorCode(response.status, json.code),
+          message: errorMessage,
+          data: json as unknown as T,
+        };
+      }
+
       return {
-        ok: false,
-        success: false,
-        errorCode: mapHttpErrorCode(response.status, json.code),
-        message: errorMessage,
-        data: json as unknown as T,
+        ok: true,
+        success: true,
+        message: json.message || 'Berhasil.',
+        data: json.data,
       };
     }
+  }
 
-    return {
-      ok: true,
-      success: true,
-      message: json.message || 'Berhasil.',
-      data: json.data,
-    };
-  } catch (error) {
-    const isAbort = error instanceof Error && error.name === 'AbortError';
+  if (!reachedAnyBaseUrl) {
     return {
       ok: false,
       success: false,
       errorCode: 'NETWORK_ERROR',
-      message: isAbort
-        ? `Koneksi ke server presensi (${baseUrl}) terlalu lama. Periksa jaringan Wi-Fi Anda.`
-        : `Tidak dapat terhubung ke server presensi LabSync (${baseUrl}). Pastikan backend berjalan pada jaringan yang sama.`,
+      message: lastAborted
+        ? `Koneksi ke server presensi (${lastNetworkBaseUrl}) terlalu lama. Pastikan backend aktif di jaringan yang sama.`
+        : `Tidak dapat terhubung ke server presensi LabSync (${lastNetworkBaseUrl}). Pastikan backend berjalan pada jaringan yang sama.`,
     };
-  } finally {
-    clearTimeout(timeout);
   }
+
+  return {
+    ok: false,
+    success: false,
+    errorCode: 'NETWORK_ERROR',
+    message: 'Gagal menghubungi server presensi LabSync.',
+  };
 }
 
 export const requestSessionAttendanceChallenge = async (params: {

@@ -95,6 +95,13 @@ export default function StudentManualAttendanceScreen() {
       });
 
       if (!res.ok || !res.data) {
+        if (res.errorCode === 'NETWORK_ERROR') {
+          setGeofenceIssue(null);
+          setErrorText(
+            'Presensi sementara tidak tersedia. Silakan hubungi Asprak.'
+          );
+          return;
+        }
         const geoErr = issueFromAttendanceApiError(res);
         if (geoErr) {
           setGeofenceIssue(geoErr);
@@ -141,6 +148,12 @@ export default function StudentManualAttendanceScreen() {
 
       if (!res.ok || !res.data) {
         setVerifiedChallenge(null);
+        if (res.errorCode === 'NETWORK_ERROR') {
+          const msg = 'Presensi sementara tidak tersedia. Silakan hubungi Asprak.';
+          showToast(msg, 'error');
+          setErrorText(msg);
+          return;
+        }
         const geoErr = issueFromAttendanceApiError(res);
         if (geoErr) {
           setGeofenceIssue(geoErr);

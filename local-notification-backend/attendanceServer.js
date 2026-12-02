@@ -11,13 +11,20 @@ const {
 
 const MAX_BODY_BYTES = 64 * 1024;
 
+const resolveCorsOrigin = () => {
+  const configured = String(process.env.CORS_ALLOWED_ORIGIN || '').trim();
+  return configured || '*';
+};
+
 const sendJson = (res, statusCode, payload) => {
+  const allowOrigin = resolveCorsOrigin();
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Cache-Control': 'no-store',
+    ...(allowOrigin !== '*' ? { Vary: 'Origin' } : {}),
   });
   res.end(JSON.stringify(payload));
 };
@@ -83,8 +90,11 @@ const authenticateBearerToken = async (req, auth) => {
 };
 
 const getClientIp = (req) => {
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return forwarded || req.socket?.remoteAddress || 'unknown';
+  if (String(process.env.TRUST_PROXY || '').toLowerCase() === 'true') {
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return req.socket?.remoteAddress || 'unknown';
 };
 
 const createAttendanceRequestHandler = ({
@@ -104,6 +114,16 @@ const createAttendanceRequestHandler = ({
 
     if (!pathname.startsWith('/api/attendance')) {
       return false;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/attendance/health') {
+      sendJson(res, 200, {
+        ok: true,
+        service: 'labsync-attendance',
+        status: 'UP',
+        timestamp: new Date(nowProvider()).toISOString(),
+      });
+      return true;
     }
 
     try {

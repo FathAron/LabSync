@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   cert,
@@ -974,9 +975,26 @@ const start = async () => {
       db,
       auth: adminAuth,
     });
+    const host = process.env.HOST || '0.0.0.0';
     await new Promise((resolve) => {
-      paymentServer.listen(port, () => {
-        console.log(`[API SERVER] Payment & QR Attendance API listening on http://localhost:${port}`);
+      paymentServer.listen(port, host, () => {
+        const lanUrls = [];
+        const nets = os.networkInterfaces();
+        for (const entries of Object.values(nets)) {
+          for (const net of entries || []) {
+            if (net.family === 'IPv4' && !net.internal) {
+              lanUrls.push(`http://${net.address}:${port}`);
+            }
+          }
+        }
+        console.log(`[API SERVER] Payment & QR Attendance API listening on http://localhost:${port} (bind ${host})`);
+        if (lanUrls.length > 0) {
+          console.log(`[API SERVER] LAN reachable URL(s): ${lanUrls.join(', ')}`);
+        }
+        console.log(`[API SERVER] Health check: http://localhost:${port}/api/attendance/health`);
+        if (process.env.NODE_ENV === 'production' && !process.env.CORS_ALLOWED_ORIGIN) {
+          console.warn('[SECURITY WARNING] NODE_ENV=production tanpa CORS_ALLOWED_ORIGIN; pastikan di belakang HTTPS reverse proxy.');
+        }
         resolve();
       });
     });
