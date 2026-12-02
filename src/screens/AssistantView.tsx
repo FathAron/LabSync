@@ -901,6 +901,7 @@ export const AssistantView = () => {
         classes={scopedClasses}
         laboratories={laboratories}
         existingSessions={scopedSessions}
+        allowCustomCourse={isAslab}
         allowedClassCodes={
           isAsprak && assignedClassCodes.size > 0
             ? Array.from(assignedClassCodes).sort()
