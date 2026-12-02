@@ -674,8 +674,8 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
   },
   itemCardUnread: {
-    backgroundColor: colors.sand,
-    borderColor: colors.border,
+    backgroundColor: colors.accentSoft,
+    borderColor: '#BFDBFE',
   },
   itemDot: {
     width: 9,
@@ -697,7 +697,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '600',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   itemTitleUnread: {
     fontWeight: '800',

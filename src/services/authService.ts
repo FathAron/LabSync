@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
@@ -311,6 +312,34 @@ export const logoutUser = async (): Promise<ApiResponse<void>> => {
     return makeSuccess('Anda telah keluar dari akun.');
   } catch (error) {
     const mapped = mapFirebaseError(error, 'Gagal keluar dari akun. Silakan coba lagi.');
+    return makeError(mapped.message, mapped.errorCode);
+  }
+};
+
+export const sendPasswordReset = async (
+  emailInput: string
+): Promise<ApiResponse<void>> => {
+  const email = emailInput.trim().toLowerCase();
+  if (!email || !isValidEmail(email)) {
+    return makeError('Masukkan alamat email yang valid.', 'VALIDATION_ERROR');
+  }
+  if (!isFirebaseConfigured) {
+    return makeError(
+      'Konfigurasi Firebase belum diatur. Lengkapi file .env terlebih dahulu.',
+      'INTERNAL_ERROR'
+    );
+  }
+
+  try {
+    await sendPasswordResetEmail(auth, email);
+    return makeSuccess(
+      'Tautan atur ulang kata sandi telah dikirim ke email Anda. Periksa kotak masuk atau folder spam.'
+    );
+  } catch (error) {
+    const mapped = mapFirebaseError(
+      error,
+      'Gagal mengirim email atur ulang kata sandi.'
+    );
     return makeError(mapped.message, mapped.errorCode);
   }
 };

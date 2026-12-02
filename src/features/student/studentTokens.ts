@@ -1,96 +1,107 @@
-// Token desain terpadu LabSync: Warm Editorial + Modern Minimalist + Soft Organic UI
+/**
+ * LABSYNC 2.0 DESIGN TOKENS
+ *
+ * Bahasa visual profesional berbasis Deep Navy + Cobalt Accent + Clean Light Surfaces.
+ * Dirancang dengan kontras tinggi (WCAG AA+), grid 4/8px, dan warna semantik yang tenang.
+ */
+
+export const CONTENT_MAX_WIDTH = 960;
 
 export const colors = {
-  // Brand Primary & Contrast
-  primary: '#FC75B4', // Watermelon Pink
-  primaryDark: '#D94C8F',
-  primarySoft: '#FDE7F1',
-  primaryMuted: '#F8CCD4',
-  primaryText: '#2C2718', // Deep Mocha for high contrast on warm/pink buttons
+  // Primary Brand — Deep Navy
+  primary: '#0F2744',
+  primaryDark: '#091A30',
+  primaryPressed: '#173860',
+  primarySoft: '#EAF0F8',
+  primaryText: '#FFFFFF',
 
-  // Core Warm Tones
-  mocha: '#474329', // Mocha Green / Deep Mocha
-  mochaDark: '#2C2718', // Main Typography
-  mochaLight: '#6B6547',
-  mochaSoft: '#EDE9DE',
+  // Interactive Accent — Cobalt Indigo
+  accent: '#2563EB',
+  accentDark: '#1D4ED8',
+  accentSoft: '#EFF6FF',
 
-  sand: '#F0E5D6', // Soft Sand
-  warmBeige: '#F3E2C6', // Warm Beige
-  butterCream: '#FBDFA2', // Butter Cream
-  butterCreamDark: '#8C6514',
-  butterCreamSoft: '#FEF8EC',
+  // Vibrant Secondary Accents — Teal & Cyan (Schedule, Maps, Labs & Telemetry)
+  teal: '#0D9488',
+  tealDark: '#0F766E',
+  tealSoft: '#F0FDFA',
+  cyan: '#0891B2',
+  cyanDark: '#0E7490',
+  cyanSoft: '#ECFEFF',
 
-  // Supporting Natural Tones
-  sage: '#8EB694', // Sage Green
-  sageDark: '#45734C',
-  sageSoft: '#EBF3EC',
-  accent: '#8EB694', // Accent alias
+  // Canvas & Surfaces — Light-First
+  background: '#F8FAFC',
+  surface: '#FFFFFF',
+  surfaceSubtle: '#F1F5F9',
+  surfaceMuted: '#E2E8F0',
 
-  softPink: '#F8CCD4',
-  dustyPink: '#FA9DA6',
+  // Typography Hierarchy
+  text: '#0F172A',
+  textPrimary: '#0F172A',
+  textSecondary: '#475569',
+  textMuted: '#64748B',
+  textInverse: '#FFFFFF',
 
-  // Semantic Status Colors (Warm Harmonies)
-  success: '#4E7A55',
-  successDark: '#2C4A32',
-  successSoft: '#EBF3EC',
+  // Borders & Dividers
+  border: '#E2E8F0',
+  borderLight: '#E2E8F0',
+  borderDark: '#CBD5E1',
+  overlay: 'rgba(15, 23, 42, 0.54)',
 
-  warning: '#D98A1E',
-  warningDark: '#8C5708',
-  warningSoft: '#FEF5E7',
+  // Semantic: Success (ON_TIME / ACTIVE / PAID / APPROVED)
+  success: '#059669',
+  successDark: '#065F46',
+  successSoft: '#ECFDF5',
 
-  neutral: '#7B7462',
-  neutralDark: '#4A4535',
-  neutralSoft: '#EDE8DF',
+  // Semantic: Warning (LATE / PENDING)
+  warning: '#D97706',
+  warningDark: '#92400E',
+  warningSoft: '#FFFBEB',
 
-  danger: '#DC3545',
-  dangerDark: '#A71D2A',
-  dangerSoft: '#FCE8E8',
+  // Semantic: Danger (REJECTED / UNPAID / FAILED / DESTRUCTIVE)
+  danger: '#E11D48',
+  dangerDark: '#BE123C',
+  dangerSoft: '#FFF1F2',
 
-  // Surfaces & Backgrounds
-  text: '#2C2718',
-  textPrimary: '#2C2718',
-  textSecondary: '#655E4A',
-  textMuted: '#7E7764',
-  textLight: '#FFFDF9',
+  // Semantic: Neutral (CLOSED / IDLE)
+  neutral: '#64748B',
+  neutralDark: '#334155',
+  neutralSoft: '#F1F5F9',
 
-  border: '#E3D8C6',
-  borderLight: '#EFE7DA',
-  borderStrong: '#C8BBA4',
-  borderDark: '#C8BBA4', // Alias for borderStrong
-
-  surface: '#FFFDF9',
-  surfaceSubtle: '#FAF5ED',
-  surfaceMuted: '#FAF5ED', // Alias for surfaceSubtle
-  background: '#F5EFEB',
-  overlay: 'rgba(44, 39, 24, 0.45)',
-
-  // Tag & Role Badges
-  assistantTag: '#6E8F74',
-  assistantTagDark: '#3A5A40',
-  assistantTagBg: '#EAF2EC',
-  studentTag: '#D94C8F',
-  studentTagDark: '#A32962',
-  studentTagBg: '#FDE7F1',
-} as const;
+  // Legacy Compatibility Aliases (mapped cleanly to LabSync 2.0 Slate/Navy tokens)
+  sand: '#F1F5F9',
+  mocha: '#1E3A5F',
+  mochaDark: '#0F2744',
+  sage: '#059669',
+  sageDark: '#065F46',
+  sageSoft: '#ECFDF5',
+  butterCream: '#D97706',
+  butterCreamDark: '#92400E',
+  butterCreamSoft: '#FFFBEB',
+  assistantTag: '#0F2744',
+  assistantTagBg: '#EAF0F8',
+  assistantTagDark: '#0F2744',
+  studentTagBg: '#EFF6FF',
+  studentTagDark: '#1D4ED8',
+};
 
 export const spacing = {
+  xxs: 2,
   xs: 4,
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 24,
-  xxl: 32,
-  xxxl: 40,
-} as const;
+  xl: 20,
+  xxl: 24,
+  xxxl: 32,
+  section: 32,
+};
 
 export const radius = {
   xs: 6,
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 22,
-  full: 999,
+  xl: 20,
   pill: 999,
-} as const;
-
-export const CONTENT_MAX_WIDTH = 720;
+  full: 999,
+};

@@ -259,9 +259,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   placeholderBanner: {
-    backgroundColor: colors.butterCreamSoft,
+    backgroundColor: colors.warningSoft,
     borderWidth: 1,
-    borderColor: colors.butterCream,
+    borderColor: '#FDE68A',
     borderRadius: radius.lg,
     padding: spacing.md,
     gap: spacing.xs,
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   placeholderTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: colors.butterCreamDark,
+    color: colors.warningDark,
   },
   placeholderBody: {
     fontSize: 12,
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   placeholderBtnText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   filterRow: {
     flexDirection: 'row',
@@ -317,8 +317,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   filterPillActive: {
-    backgroundColor: colors.mocha,
-    borderColor: colors.mocha,
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
   },
   filterText: {
     fontSize: 12,
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     textAlign: 'center',
   },
   modalSubtitle: {

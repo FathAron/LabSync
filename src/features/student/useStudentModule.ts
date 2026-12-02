@@ -13,10 +13,10 @@ import type {
 import {
   MESSAGES,
   SESSION_STATUS,
+  filterSessionsForStudent,
   findStudentRecord,
   readStudent,
   sameId,
-  sortSessions,
   timestampToMs,
   toRecords,
   toSessions,
@@ -66,19 +66,10 @@ export const useStudentModule = () => {
   // FILTER SESSIONS BY STUDENT CLASS / GROUP
   // ==========================================
 
-  const mySessions = useMemo(() => {
-    if (!student) return [];
-
-    const studentClass = student.className.trim().toLowerCase();
-    if (!studentClass) return sortSessions(allSessions);
-
-    const filtered = allSessions.filter((session) => {
-      const targetClass = session.targetClassCode || session.mainClass || session.className;
-      return isClassMatching(student.classCode || student.className, targetClass);
-    });
-
-    return sortSessions(filtered);
-  }, [allSessions, student]);
+  const mySessions = useMemo(
+    () => filterSessionsForStudent(allSessions, student),
+    [allSessions, student]
+  );
 
   // ==========================================
   // STUDENT ATTENDANCE HISTORY

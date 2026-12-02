@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import type { AttendanceLocationPayload } from '../types/models';
 import {
   getLocationErrorMessage,
   requestLocationPermission,
@@ -27,8 +28,32 @@ export interface LocationService {
 }
 
 export const MAX_ACCEPTABLE_ACCURACY_METERS = 150;
+export const MAX_LOCATION_AGE_MS = 120_000;
 const DEFAULT_LOCATION_TIMEOUT_MS = 15000;
 const EARTH_RADIUS_METERS = 6371000;
+
+export type VerifiedLocationErrorCode =
+  | 'PERMISSION_DENIED'
+  | 'GPS_DISABLED'
+  | 'LOW_ACCURACY'
+  | 'MOCK_LOCATION'
+  | 'LOCATION_STALE'
+  | 'TIMEOUT'
+  | 'UNAVAILABLE';
+
+export type VerifiedLocationResult =
+  | {
+      ok: true;
+      location: AttendanceLocationPayload;
+    }
+  | {
+      ok: false;
+      errorCode: VerifiedLocationErrorCode;
+      message: string;
+      canOpenSettings: boolean;
+      servicesEnabled: boolean;
+      accuracyMeters: number | null;
+    };
 
 const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 
@@ -144,6 +169,140 @@ export const watchUserLocation = async (
   } catch (error) {
     onError?.(getLocationErrorMessage(error));
     return () => undefined;
+  }
+};
+
+export const getVerifiedAttendanceLocation = async (
+  timeoutMs = DEFAULT_LOCATION_TIMEOUT_MS
+): Promise<VerifiedLocationResult> => {
+  const permission = await requestLocationPermission();
+
+  if (!permission.granted) {
+    if (permission.servicesEnabled === false && permission.status === 'granted') {
+      return {
+        ok: false,
+        errorCode: 'GPS_DISABLED',
+        message: 'GPS Anda belum aktif. Aktifkan lokasi perangkat untuk melanjutkan presensi.',
+        canOpenSettings: true,
+        servicesEnabled: false,
+        accuracyMeters: null,
+      };
+    }
+
+    return {
+      ok: false,
+      errorCode: 'PERMISSION_DENIED',
+      message:
+        permission.message ||
+        'Izin akses lokasi diperlukan untuk memverifikasi kehadiran Anda di laboratorium.',
+      canOpenSettings: Boolean(permission.shouldOpenSettings),
+      servicesEnabled: Boolean(permission.servicesEnabled),
+      accuracyMeters: null,
+    };
+  }
+
+  try {
+    const position = await withTimeout(
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      }),
+      timeoutMs
+    );
+
+    const isMocked = Boolean(
+      (position as unknown as { mocked?: boolean }).mocked
+    );
+    if (isMocked) {
+      return {
+        ok: false,
+        errorCode: 'MOCK_LOCATION',
+        message:
+          'Sistem mendeteksi lokasi simulasi (Mock GPS). Nonaktifkan fake GPS lalu coba kembali.',
+        canOpenSettings: false,
+        servicesEnabled: true,
+        accuracyMeters:
+          typeof position.coords.accuracy === 'number'
+            ? Math.round(position.coords.accuracy)
+            : null,
+      };
+    }
+
+    const capturedTimestamp =
+      typeof position.timestamp === 'number' && Number.isFinite(position.timestamp)
+        ? position.timestamp
+        : Date.now();
+
+    if (Date.now() - capturedTimestamp > MAX_LOCATION_AGE_MS) {
+      return {
+        ok: false,
+        errorCode: 'LOCATION_STALE',
+        message:
+          'Data lokasi GPS terlalu lama. Pastikan GPS aktif dan coba ambil lokasi kembali.',
+        canOpenSettings: false,
+        servicesEnabled: true,
+        accuracyMeters:
+          typeof position.coords.accuracy === 'number'
+            ? Math.round(position.coords.accuracy)
+            : null,
+      };
+    }
+
+    const rawAccuracy = position.coords.accuracy;
+    if (
+      typeof rawAccuracy !== 'number' ||
+      !Number.isFinite(rawAccuracy) ||
+      rawAccuracy < 0 ||
+      rawAccuracy > MAX_ACCEPTABLE_ACCURACY_METERS
+    ) {
+      return {
+        ok: false,
+        errorCode: 'LOW_ACCURACY',
+        message: 'Lokasi belum cukup akurat. Pastikan GPS aktif dan coba kembali.',
+        canOpenSettings: false,
+        servicesEnabled: true,
+        accuracyMeters:
+          typeof rawAccuracy === 'number' && Number.isFinite(rawAccuracy)
+            ? Math.round(rawAccuracy)
+            : null,
+      };
+    }
+
+    if (!isValidCoordinatePair(position.coords.latitude, position.coords.longitude)) {
+      return {
+        ok: false,
+        errorCode: 'UNAVAILABLE',
+        message: 'Koordinat GPS tidak valid. Pastikan GPS aktif dan coba kembali.',
+        canOpenSettings: false,
+        servicesEnabled: true,
+        accuracyMeters: Math.round(rawAccuracy),
+      };
+    }
+
+    return {
+      ok: true,
+      location: {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters: Math.round(rawAccuracy),
+        timestamp: capturedTimestamp,
+        mocked: isMocked,
+      },
+    };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message.toLowerCase() : '';
+    const isTimeout = rawMsg.includes('timed out') || rawMsg.includes('timeout');
+    const isGpsOff = rawMsg.includes('location services') || rawMsg.includes('gps');
+
+    return {
+      ok: false,
+      errorCode: isGpsOff ? 'GPS_DISABLED' : isTimeout ? 'TIMEOUT' : 'UNAVAILABLE',
+      message: isGpsOff
+        ? 'GPS Anda belum aktif. Aktifkan lokasi perangkat untuk melanjutkan presensi.'
+        : getLocationErrorMessage(error),
+      canOpenSettings: isGpsOff,
+      servicesEnabled: !isGpsOff,
+      accuracyMeters: null,
+    };
   }
 };
 

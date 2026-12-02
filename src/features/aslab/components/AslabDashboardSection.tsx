@@ -48,20 +48,20 @@ const LAB_STATUS_STYLE: Record<
   LabActivityStatus,
   { bg: string; fg: string; dot: string }
 > = {
-  ACTIVE: { bg: '#E2EDE3', fg: '#2A5731', dot: colors.sage },
-  UPCOMING: { bg: '#FDF5E6', fg: '#7D5711', dot: colors.butterCream },
-  IDLE: { bg: '#EDE8DF', fg: '#5E5745', dot: colors.neutral },
+  ACTIVE: { bg: colors.successSoft, fg: colors.successDark, dot: colors.success },
+  UPCOMING: { bg: colors.warningSoft, fg: colors.warningDark, dot: colors.warning },
+  IDLE: { bg: colors.neutralSoft, fg: colors.neutralDark, dot: colors.neutral },
 };
 
 const INVOICE_STATUS_META: Record<
   FineInvoice['status'],
   { label: string; bg: string; fg: string }
 > = {
-  PAID: { label: 'Lunas', bg: '#E2EDE3', fg: '#2A5731' },
-  PENDING: { label: 'Menunggu', bg: '#FDF5E6', fg: '#7D5711' },
-  UNPAID: { label: 'Belum Bayar', bg: '#FCE8EC', fg: '#A31D36' },
-  FAILED: { label: 'Gagal', bg: '#FCE8EC', fg: '#A31D36' },
-  WAIVED: { label: 'Dibebaskan', bg: '#EDE8DF', fg: '#5E5745' },
+  PAID: { label: 'Lunas', bg: colors.successSoft, fg: colors.successDark },
+  PENDING: { label: 'Menunggu', bg: colors.warningSoft, fg: colors.warningDark },
+  UNPAID: { label: 'Belum Bayar', bg: colors.dangerSoft, fg: colors.dangerDark },
+  FAILED: { label: 'Gagal', bg: colors.dangerSoft, fg: colors.dangerDark },
+  WAIVED: { label: 'Dibebaskan', bg: colors.neutralSoft, fg: colors.neutralDark },
 };
 
 export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
@@ -165,8 +165,8 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
       {/* STATISTIK UTAMA */}
       <View style={styles.metricsGrid}>
         <View style={[styles.metricCard, styles.metricLab]}>
-          <Ionicons name="business-outline" size={18} color="#2A5731" />
-          <Text style={[styles.metricValue, { color: '#2A5731' }]}>
+          <Ionicons name="business-outline" size={18} color={colors.tealDark} />
+          <Text style={[styles.metricValue, { color: colors.tealDark }]}>
             {dashboard.totalLabs}
           </Text>
           <Text style={styles.metricLabel}>Laboratorium</Text>
@@ -176,8 +176,8 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
         </View>
 
         <View style={[styles.metricCard, styles.metricStudent]}>
-          <Ionicons name="school-outline" size={18} color="#6A4F1D" />
-          <Text style={[styles.metricValue, { color: '#6A4F1D' }]}>
+          <Ionicons name="school-outline" size={18} color={colors.accentDark} />
+          <Text style={[styles.metricValue, { color: colors.accentDark }]}>
             {dashboard.assignedStudentsCount}
           </Text>
           <Text style={styles.metricLabel}>Praktikan Lab</Text>
@@ -187,8 +187,8 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
         </View>
 
         <View style={[styles.metricCard, styles.metricAsprak]}>
-          <Ionicons name="people-outline" size={18} color={colors.mochaDark} />
-          <Text style={[styles.metricValue, { color: colors.mochaDark }]}>
+          <Ionicons name="people-outline" size={18} color={colors.primary} />
+          <Text style={[styles.metricValue, { color: colors.primary }]}>
             {dashboard.assignedAsprakCount}
           </Text>
           <Text style={styles.metricLabel}>Asprak Bertugas</Text>
@@ -202,7 +202,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleWrap}>
-            <Ionicons name="wallet-outline" size={18} color={colors.mochaDark} />
+            <Ionicons name="wallet-outline" size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>
               Ringkasan Keuangan ({dashboard.periodRange.label})
             </Text>
@@ -213,7 +213,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
         <View style={styles.financeGrid}>
           <View style={[styles.financeBox, styles.financePaidBox]}>
             <Text style={styles.financeBoxLabel}>Pendapatan Lunas</Text>
-            <Text style={[styles.financeBoxValue, { color: '#2A5731' }]}>
+            <Text style={[styles.financeBoxValue, { color: colors.successDark }]}>
               {formatRupiah(finance.paidAmount)}
             </Text>
             <Text style={styles.financeBoxSub}>
@@ -223,7 +223,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
 
           <View style={[styles.financeBox, styles.financeUnpaidBox]}>
             <Text style={styles.financeBoxLabel}>Belum Dibayar</Text>
-            <Text style={[styles.financeBoxValue, { color: '#A31D36' }]}>
+            <Text style={[styles.financeBoxValue, { color: colors.dangerDark }]}>
               {formatRupiah(finance.unpaidAmount)}
             </Text>
             <Text style={styles.financeBoxSub}>
@@ -358,7 +358,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleWrap}>
-            <Ionicons name="flask-outline" size={18} color={colors.mochaDark} />
+            <Ionicons name="flask-outline" size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>Status & Distribusi Laboratorium</Text>
           </View>
           <Text style={styles.sectionBadge}>{dashboard.totalLabs} Lab</Text>
@@ -411,7 +411,7 @@ export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <View style={styles.sectionTitleWrap}>
-            <Ionicons name="time-outline" size={18} color={colors.mochaDark} />
+            <Ionicons name="time-outline" size={18} color={colors.primary} />
             <Text style={styles.sectionTitle}>
               Riwayat Laboratorium ({dashboard.periodRange.label})
             </Text>
@@ -488,7 +488,7 @@ const styles = StyleSheet.create({
   filterTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   filterSubtitle: {
     fontSize: 12,
@@ -499,7 +499,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#E2EDE3',
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radius.pill,
@@ -508,12 +510,12 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: colors.sage,
+    backgroundColor: colors.success,
   },
   realtimeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#2A5731',
+    color: colors.successDark,
   },
   periodRow: {
     flexDirection: 'row',
@@ -553,13 +555,16 @@ const styles = StyleSheet.create({
     ...theme.shadows.card,
   },
   metricLab: {
-    backgroundColor: '#EEF6EF',
+    backgroundColor: colors.tealSoft,
+    borderColor: '#99F6E4',
   },
   metricStudent: {
-    backgroundColor: '#FDF7E7',
+    backgroundColor: colors.accentSoft,
+    borderColor: '#BFDBFE',
   },
   metricAsprak: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.primarySoft,
+    borderColor: '#CBD5E1',
   },
   metricValue: {
     fontSize: 22,
@@ -569,7 +574,7 @@ const styles = StyleSheet.create({
   metricLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.textPrimary,
   },
   metricHint: {
     fontSize: 10,
@@ -599,13 +604,13 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   sectionBadge: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.mochaDark,
-    backgroundColor: colors.sand,
+    color: colors.tealDark,
+    backgroundColor: colors.tealSoft,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: radius.pill,
@@ -622,10 +627,12 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
   },
   financePaidBox: {
-    backgroundColor: '#EEF6EF',
+    backgroundColor: colors.successSoft,
+    borderColor: '#A7F3D0',
   },
   financeUnpaidBox: {
-    backgroundColor: '#FDF1F3',
+    backgroundColor: colors.dangerSoft,
+    borderColor: '#FECDD3',
   },
   financeBoxLabel: {
     fontSize: 11,
@@ -655,7 +662,7 @@ const styles = StyleSheet.create({
   },
   bold: {
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   subList: {
     marginTop: spacing.sm,
@@ -676,7 +683,7 @@ const styles = StyleSheet.create({
   subListTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.textPrimary,
   },
   subListMeta: {
     fontSize: 11,
@@ -689,7 +696,7 @@ const styles = StyleSheet.create({
   amountText: {
     fontSize: 12,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   groupLabel: {
     fontSize: 12,
@@ -719,7 +726,7 @@ const styles = StyleSheet.create({
   sessionTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   sessionMeta: {
     fontSize: 11,
@@ -743,7 +750,7 @@ const styles = StyleSheet.create({
   labName: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   labCourse: {
     fontSize: 12,
@@ -770,7 +777,7 @@ const styles = StyleSheet.create({
   historyTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.textPrimary,
   },
   historyMeta: {
     fontSize: 11,

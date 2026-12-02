@@ -23,8 +23,8 @@ const EmptyState = ({
       <View style={styles.iconContainer}>
         <Ionicons
           name={icon}
-          size={26}
-          color={colors.mocha}
+          size={24}
+          color={colors.primary}
         />
       </View>
 
@@ -51,18 +51,18 @@ const styles = StyleSheet.create({
   iconContainer: {
     width: 52,
     height: 52,
-    borderRadius: radius.pill,
-    backgroundColor: colors.sand,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
   },
   title: {
-    color: colors.mochaDark,
+    color: colors.text,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '600',
     lineHeight: 21,
     textAlign: 'center',
   },

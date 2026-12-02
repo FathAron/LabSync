@@ -33,24 +33,24 @@ const StudentLayout = () => {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.mocha,
+          tabBarActiveTintColor: colors.accent,
           tabBarInactiveTintColor: colors.textMuted,
           tabBarLabelStyle: {
             fontSize: 11,
-            fontWeight: '700',
+            fontWeight: '600',
             marginTop: -2,
           },
           tabBarStyle: {
             backgroundColor: colors.surface,
-            borderTopColor: colors.borderLight,
+            borderTopColor: colors.border,
             borderTopWidth: 1,
             height: 58 + insets.bottom,
             paddingBottom: insets.bottom > 0 ? insets.bottom - 4 : 8,
             paddingTop: 8,
-            elevation: 8,
-            shadowColor: colors.mochaDark,
+            elevation: 4,
+            shadowColor: '#0F172A',
             shadowOffset: { width: 0, height: -2 },
-            shadowOpacity: 0.05,
+            shadowOpacity: 0.04,
             shadowRadius: 8,
           },
           sceneStyle: {
@@ -62,19 +62,19 @@ const StudentLayout = () => {
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Sesi Praktikum',
+            title: 'Beranda',
             tabBarBadge: todo > 0 ? todo : undefined,
             tabBarBadgeStyle: {
-              backgroundColor: colors.primary,
+              backgroundColor: colors.accent,
               color: '#FFFFFF',
               fontSize: 10,
-              fontWeight: '800',
+              fontWeight: '700',
             },
             tabBarIcon: ({ focused }) => (
               <Ionicons
-                name={focused ? 'calendar' : 'calendar-outline'}
-                size={22}
-                color={focused ? colors.mochaDark : colors.textMuted}
+                name={focused ? 'home' : 'home-outline'}
+                size={21}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -87,16 +87,16 @@ const StudentLayout = () => {
             title: 'Riwayat',
             tabBarBadge: myRecords.length > 0 ? myRecords.length : undefined,
             tabBarBadgeStyle: {
-              backgroundColor: colors.sageDark,
+              backgroundColor: colors.successDark,
               color: '#FFFFFF',
               fontSize: 10,
-              fontWeight: '800',
+              fontWeight: '700',
             },
             tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? 'time' : 'time-outline'}
-                size={22}
-                color={focused ? colors.mochaDark : colors.textMuted}
+                size={21}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -109,16 +109,16 @@ const StudentLayout = () => {
             title: 'Perizinan',
             tabBarBadge: pendingCount > 0 ? pendingCount : undefined,
             tabBarBadgeStyle: {
-              backgroundColor: colors.butterCreamDark,
+              backgroundColor: colors.warning,
               color: '#FFFFFF',
               fontSize: 10,
-              fontWeight: '800',
+              fontWeight: '700',
             },
             tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? 'document-text' : 'document-text-outline'}
-                size={22}
-                color={focused ? colors.mochaDark : colors.textMuted}
+                size={21}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -132,8 +132,8 @@ const StudentLayout = () => {
             tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? 'map' : 'map-outline'}
-                size={22}
-                color={focused ? colors.mochaDark : colors.textMuted}
+                size={21}
+                color={focused ? colors.teal : colors.textMuted}
               />
             ),
           }}
@@ -143,30 +143,37 @@ const StudentLayout = () => {
         <Tabs.Screen
           name="payments"
           options={{
-            title: 'Pembayaran',
+            title: 'Denda',
             tabBarBadge: unpaidFinesCount > 0 ? unpaidFinesCount : undefined,
             tabBarBadgeStyle: {
               backgroundColor: colors.danger,
               color: '#FFFFFF',
               fontSize: 10,
-              fontWeight: '800',
+              fontWeight: '700',
             },
             tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? 'wallet' : 'wallet-outline'}
-                size={22}
-                color={focused ? colors.mochaDark : colors.textMuted}
+                size={21}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
         />
 
-        {/* Sembunyikan tab presensi langsung dari bottom bar (dibuka via sesi) */}
+        {/* Layar presensi dibuka langsung melalui aksi dashboard / kartu sesi */}
+        <Tabs.Screen
+          name="scanner"
+          options={{
+            href: null,
+            title: 'Scan QR',
+          }}
+        />
         <Tabs.Screen
           name="attendance"
           options={{
             href: null,
-            title: 'Presensi',
+            title: 'Kode Presensi',
           }}
         />
       </Tabs>

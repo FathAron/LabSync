@@ -21,6 +21,7 @@ import {
   loginUser,
   logoutUser,
   registerUser,
+  sendPasswordReset,
   subscribeAuthState,
   type RegisterPayload,
 } from '../services/authService';
@@ -68,6 +69,7 @@ export interface AppContextValue {
   login: (email: string, password: string) => Promise<ApiResponse<UserProfile>>;
   register: (payload: RegisterPayload) => Promise<ApiResponse<UserProfile>>;
   logout: () => Promise<ApiResponse<void>>;
+  resetPassword: (email: string) => Promise<ApiResponse<void>>;
   sessions: MockSession[];
   attendanceList: MockAttendanceRecord[];
   openSession: (sessionId: Id) => boolean;
@@ -421,6 +423,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       login,
       register,
       logout,
+      resetPassword: sendPasswordReset,
       sessions,
       attendanceList,
       openSession,

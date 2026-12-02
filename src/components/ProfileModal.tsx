@@ -10,7 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { colors, radius, spacing, theme } from '../styles/theme';
-import { normalizeMainClass } from '../utils/classUtils';
+import { formatDisplayClass, normalizeMainClass } from '../utils/classUtils';
 import {
   checkNotificationPermission,
   openDeviceSettings,
@@ -45,6 +45,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
   if (!currentUser) return null;
 
   const isAssistant = currentRole === 'assistant';
+  const isAslab =
+    isAssistant && currentUser.assistantRole?.trim().toLowerCase() === 'aslab';
+  const assistantClassLabel =
+    currentUser.assignedClasses && currentUser.assignedClasses.length > 0
+      ? currentUser.assignedClasses.map((cls) => formatDisplayClass(cls)).join(', ')
+      : currentUser.className
+      ? formatDisplayClass(currentUser.className)
+      : 'Belum ditugaskan';
   const initials = currentUser.avatar || getInitials(currentUser.name);
 
   const handleLogout = async () => {
@@ -79,7 +87,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
               hitSlop={8}
               style={styles.closeBtn}
             >
-              <Ionicons name="close" size={20} color={colors.mochaDark} />
+              <Ionicons name="close" size={20} color={colors.primary} />
             </Pressable>
           </View>
 
@@ -132,8 +140,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Kelas</Text>
               <Text style={styles.detailValue}>
-                {isAssistant
-                  ? 'Semua Kelas'
+                {isAslab
+                  ? 'Semua Kelas & Lab'
+                  : isAssistant
+                  ? assistantClassLabel
                   : currentUser.className
                   ? normalizeMainClass(currentUser.className)
                   : '-'}
@@ -228,7 +238,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   closeBtn: {
     width: 32,
@@ -257,7 +267,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.assistantTag,
   },
   avatarStudent: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.tealDark,
   },
   avatarText: {
     fontSize: 22,
@@ -267,7 +277,7 @@ const styles = StyleSheet.create({
   userName: {
     fontSize: 17,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     textAlign: 'center',
   },
   userEmail: {
@@ -322,7 +332,10 @@ const styles = StyleSheet.create({
   detailValue: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.textPrimary,
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: spacing.md,
   },
   notifStatusBtn: {
     flexDirection: 'row',

@@ -199,7 +199,7 @@ service cloud.firestore {
     }
 
     // =========================
-    // ATTENDANCE
+    // ATTENDANCE (BACKEND-AUTHORITATIVE)
     // =========================
     match /attendance/{attendanceId} {
       allow read: if isAssistant() || (
@@ -209,15 +209,19 @@ service cloud.firestore {
         )
       );
 
-      allow create: if signedIn()
-        && request.resource.data.studentId == request.auth.uid
-        && request.resource.data.id == attendanceId
-        && attendanceId == request.resource.data.sessionId + '_' + request.auth.uid
-        && sessionExists(request.resource.data.sessionId)
-        && sessionDoc(request.resource.data.sessionId).data.status == 'ACTIVE'
-        && !exists(/databases/$(database)/documents/attendance/$(attendanceId));
+      // Penulisan presensi hanya dilakukan oleh backend setelah verifikasi QR/kode manual & timestamp server.
+      allow create, update, delete: if false;
+    }
 
-      allow update, delete: if false;
+    // =========================
+    // ATTENDANCE CHALLENGES (BACKEND ONLY)
+    // =========================
+    match /attendanceChallenges/{challengeId} {
+      allow read, write: if false;
+
+      match /verifiedStudents/{studentUid} {
+        allow read, write: if false;
+      }
     }
 
     // =========================

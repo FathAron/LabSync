@@ -148,6 +148,8 @@ export interface AttendanceRecord {
   distanceMeters?: number;
   locationAccuracyMeters?: number | null;
   locationValidatedAt?: string;
+  verificationMethod?: AttendanceVerificationMethod;
+  verifiedByServer?: boolean;
 }
 
 export interface AIClassificationResult {
@@ -357,6 +359,122 @@ export interface UseFinesResult {
     invoiceId: string
   ) => Promise<ApiResponse<CreateCheckoutTransactionResult>>;
   syncTransactionStatus: (orderId: string) => Promise<ApiResponse<PaymentTransaction>>;
+}
+
+export type AttendanceVerificationMethod = 'QR' | 'MANUAL_CODE';
+
+export interface AttendanceChallengeSessionSummary {
+  id: string;
+  courseName: string;
+  courseCode: string;
+  moduleCode: string;
+  moduleTitle: string;
+  className: string;
+  laboratoryId: string;
+  laboratoryName: string;
+  room: string;
+  assistantId: string;
+  assistantName: string;
+  date: string;
+  day: string;
+  startTime: string;
+  endTime: string;
+  time: string;
+  totalStudents: number;
+  status: SessionStatus;
+  openedAt: string | null;
+  closedAt: string | null;
+  gracePeriodMinutes: number;
+}
+
+export interface AttendanceMonitoringAttendee {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentNim: string;
+  className: string;
+  attendedAt: string;
+  timestamp: string;
+  attendanceStatus: AttendancePunctualityStatus;
+  lateMinutes: number;
+  verificationMethod: AttendanceVerificationMethod | string;
+}
+
+export interface AttendanceMonitoringSummary {
+  totalStudents: number;
+  presentCount: number;
+  onTimeCount: number;
+  lateCount: number;
+  excusedCount: number;
+  absentCount: number;
+  recentAttendees: AttendanceMonitoringAttendee[];
+}
+
+export interface AttendanceChallengePayload {
+  sessionId: string;
+  qrPayload: string;
+  qrExpiresAt: string;
+  qrTtlSeconds: number;
+  qrDurationSeconds: number;
+  manualCode: string;
+  manualExpiresAt: string;
+  manualTtlSeconds: number;
+  manualDurationSeconds: number;
+  serverNow: string;
+  session: AttendanceChallengeSessionSummary;
+  monitoring: AttendanceMonitoringSummary;
+}
+
+export interface AttendanceLocationPayload {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  timestamp: number;
+  mocked?: boolean;
+}
+
+export interface AttendanceGeofenceSummary {
+  status: 'VALID' | 'OUTSIDE_GEOFENCE';
+  valid: boolean;
+  laboratoryId: string;
+  laboratoryName: string;
+  distanceMeters: number;
+  radiusMeters: number;
+  accuracyMeters: number | null;
+  validatedAt: string;
+}
+
+export interface AttendanceVerifyResult {
+  verified: boolean;
+  alreadyAttended: boolean;
+  sessionId: string;
+  method: AttendanceVerificationMethod;
+  serverNow: string;
+  attendedAtWib: string;
+  session: AttendanceChallengeSessionSummary;
+  student: {
+    uid: string;
+    name: string;
+    nim: string;
+    className: string;
+  };
+  punctuality: {
+    attendanceStatus: AttendancePunctualityStatus;
+    lateMinutes: number;
+    potentialFineAmount: number;
+  };
+  geofence?: AttendanceGeofenceSummary;
+  existingRecord?: AttendanceRecord;
+}
+
+export interface AttendanceSubmitResult {
+  ok: boolean;
+  record: AttendanceRecord;
+  fineInvoice: FineInvoice | null;
+  geofence?: AttendanceGeofenceSummary;
+  session: AttendanceChallengeSessionSummary;
+  monitoring: AttendanceMonitoringSummary;
+  serverNow: string;
 }
 
 

@@ -1,5 +1,6 @@
 // TASK-04 - Helper modul praktikan.
 
+import { isClassMatching } from '../../utils/classUtils';
 import { colors } from './studentTokens';
 import type {
   AttendanceInfo,
@@ -41,16 +42,16 @@ export const STATUS_META: Record<SessionStatus, StatusMeta> = {
     label: 'Belum Dibuka',
     description: 'Menunggu asisten membuka sesi praktikum.',
     buttonLabel: 'Presensi Belum Dibuka',
-    fg: colors.butterCreamDark,
-    bg: colors.butterCreamSoft,
+    fg: colors.warningDark,
+    bg: colors.warningSoft,
     dot: colors.warning,
   },
   ACTIVE: {
     label: 'Sesi Aktif',
     description: 'Sesi praktikum sedang berlangsung. Presensi dapat dilakukan.',
     buttonLabel: 'Catat Presensi Sekarang',
-    fg: colors.sageDark,
-    bg: colors.sageSoft,
+    fg: colors.successDark,
+    bg: colors.successSoft,
     dot: colors.success,
   },
   CLOSED: {
@@ -166,6 +167,15 @@ export const readSession = (session: unknown): SessionInfo | null => {
 export const readRecord = (record: unknown): AttendanceInfo | null => {
   if (!asRecord(record)) return null;
   const studentField = pickFirst(record, ['student']);
+  const rawAttendanceStatus = asText(pickFirst(record, ['attendanceStatus'])).toUpperCase();
+  const attendanceStatus =
+    rawAttendanceStatus === 'ON_TIME' ||
+    rawAttendanceStatus === 'LATE' ||
+    rawAttendanceStatus === 'EXCUSED'
+      ? rawAttendanceStatus
+      : undefined;
+  const rawLateMinutes = pickFirst(record, ['lateMinutes']);
+
   return {
     id: asId(pickFirst(record, ['id', 'attendanceId'])),
     sessionId: asId(pickFirst(record, ['sessionId'])),
@@ -173,6 +183,9 @@ export const readRecord = (record: unknown): AttendanceInfo | null => {
       asId(pickFirst(record, ['studentId'])) ??
       asId(pickFirst(studentField, ['id', 'studentId', 'nim'])),
     timestamp: pickFirst(record, ['timestamp', 'attendedAt', 'createdAt', 'checkInTime', 'time']),
+    status: asText(pickFirst(record, ['status'])) || undefined,
+    attendanceStatus,
+    lateMinutes: typeof rawLateMinutes === 'number' ? rawLateMinutes : undefined,
     notes: asText(
       pickFirst(record, ['notes', 'note', 'tableNumber', 'deskNumber', 'seat', 'position'])
     ),
@@ -341,6 +354,24 @@ export const sortSessions = (list: SessionInfo[]): SessionInfo[] =>
     if (rank !== 0) return rank;
     return sessionSortValue(a) - sessionSortValue(b);
   });
+
+// Isolasi jadwal praktikan berdasarkan kelas terstandar (tanpa fallback membocorkan semua kelas).
+export const filterSessionsForStudent = (
+  sessions: SessionInfo[],
+  student: Pick<StudentInfo, 'className' | 'classCode'> | null
+): SessionInfo[] => {
+  if (!student) return [];
+  const studentIdentity = student.classCode || student.className;
+  if (!String(studentIdentity || '').trim()) return [];
+
+  const filtered = sessions.filter((session) => {
+    const targetClass =
+      session.targetClassCode || session.mainClass || session.className;
+    return isClassMatching(studentIdentity, targetClass);
+  });
+
+  return sortSessions(filtered);
+};
 
 export const interpretRecordResult = (result: unknown): { ok: boolean; message: string } => {
   if (result === false || result === null) {

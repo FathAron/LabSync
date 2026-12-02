@@ -92,25 +92,25 @@ const SessionControlModal = ({
             style={[
               styles.iconCircle,
               {
-                backgroundColor: isOpening ? '#E2EDE3' : '#FCE8EC',
+                backgroundColor: isOpening ? colors.successSoft : colors.dangerSoft,
               },
             ]}
           >
             <Ionicons
-              name={isOpening ? 'play-circle-outline' : 'lock-closed-outline'}
+              name={isOpening ? 'qr-code-outline' : 'lock-closed-outline'}
               size={28}
-              color={isOpening ? '#4D7A54' : '#C53051'}
+              color={isOpening ? colors.successDark : colors.danger}
             />
           </View>
 
           <Text style={styles.title}>
-            {isOpening ? 'Buka Sesi Praktikum?' : 'Tutup Sesi Praktikum?'}
+            {isOpening ? 'Mulai Praktikum Sekarang?' : 'Tutup Sesi Praktikum?'}
           </Text>
 
           <Text style={styles.description}>
             {isOpening
-              ? `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan dibuka. Praktikan yang berada di radius laboratorium dapat mulai mengirim presensi.`
-              : `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan ditutup. Praktikan tidak dapat lagi melakukan presensi mandiri.`}
+              ? `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan diaktifkan beserta QR Code dinamis dan kode 6 digit.`
+              : `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan ditutup. QR Code & kode manual langsung dinonaktifkan.`}
           </Text>
 
           <View style={styles.sessionInfo}>
@@ -200,7 +200,7 @@ const SessionControlModal = ({
                 {submitting
                   ? 'Memproses...'
                   : isOpening
-                  ? 'Ya, Buka Sesi'
+                  ? 'Ya, Mulai & Buka QR'
                   : 'Ya, Tutup Sesi'}
               </Text>
             </Pressable>

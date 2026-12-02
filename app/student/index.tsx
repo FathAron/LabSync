@@ -1,26 +1,22 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import {
-  ActivityIndicator,
+  LayoutAnimation,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import AttendanceModal from '../../src/features/student/components/AttendanceModal';
-import FeedbackBanner from '../../src/features/student/components/FeedbackBanner';
+import { AppButton, AppCard, SkeletonBlock } from '../../src/components/ui';
+import WeeklyCalendarStrip from '../../src/components/WeeklyCalendarStrip';
 import SessionCard from '../../src/features/student/components/SessionCard';
 import StudentEmptyState from '../../src/features/student/components/StudentEmptyState';
-import WeeklyCalendarStrip from '../../src/components/WeeklyCalendarStrip';
+import StatusBadge from '../../src/components/StatusBadge';
 
 import {
   CONTENT_MAX_WIDTH,
@@ -28,240 +24,111 @@ import {
   radius,
   spacing,
 } from '../../src/styles/theme';
-
-import type {
-  FeedbackType,
-  Id,
-  SessionInfo,
-  SubmitResult,
-} from '../../src/features/student/types';
-
-import {
-  MESSAGES,
-  SESSION_STATUS,
-  sameId,
-} from '../../src/features/student/studentUtils';
-
+import { SESSION_STATUS } from '../../src/features/student/studentUtils';
 import { useStudentModule } from '../../src/features/student/useStudentModule';
+import { useApp } from '../../src/context/AppContext';
+import { useFines } from '../../src/hooks/useFines';
+import { getJakartaTodayString } from '../../src/utils/dateUtils';
+import { formatDisplayClass } from '../../src/utils/classUtils';
 
-interface Feedback {
-  type: FeedbackType;
-  message: string;
-  withHistoryLink: boolean;
-  key: number;
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const FEEDBACK_DURATION_MS = 4000;
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const getTodayIso = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-};
-
-const SessionsScreen = () => {
+export default function StudentDashboardScreen() {
   const router = useRouter();
-
-  // Membaca sessionId dari notifikasi push atau URL params
-  const params = useLocalSearchParams<{
-    sessionId?: string | string[];
-  }>();
-
-  const notificationSessionId = Array.isArray(params.sessionId)
-    ? params.sessionId[0]
-    : params.sessionId;
-
+  const params = useLocalSearchParams<{ sessionId?: string | string[] }>();
+  const { currentStudent } = useApp();
   const {
     student,
     allSessions,
     mySessions,
-    hasActiveSession,
+    myRecords,
+    dataLoading,
     findRecord,
     isAttended,
-    submitAttendance,
-    externalNotify,
-    dataLoading,
   } = useStudentModule();
+  const { invoices } = useFines(currentStudent);
 
-  const [selectedSessionId, setSelectedSessionId] = useState<Id | null>(null);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const lastHandledSessionId = useRef<string | null>(null);
-
-  // Weekly calendar navigation state
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayIso);
+  const [selectedDate, setSelectedDate] = useState<string>(getJakartaTodayString);
   const [dateFilterActive, setDateFilterActive] = useState(false);
-
-  // Section collapse state
   const [activeExpanded, setActiveExpanded] = useState(true);
   const [upcomingExpanded, setUpcomingExpanded] = useState(true);
-  const [closedExpanded, setClosedExpanded] = useState(true);
+  const [closedExpanded, setClosedExpanded] = useState(false);
 
-  const selectedSession =
-    mySessions.find((s) => sameId(s.id, selectedSessionId)) ?? null;
+  const handledNotifSessionRef = useRef<string | null>(null);
 
-  // ==========================================
-  // FEEDBACK
-  // ==========================================
+  const incomingSessionId = Array.isArray(params.sessionId)
+    ? params.sessionId[0]
+    : params.sessionId;
 
+  // Deep link dari push notifikasi sesi dibuka langsung ke QR Scanner
   useEffect(() => {
-    if (!feedback) return undefined;
+    if (!incomingSessionId || dataLoading) return;
+    if (handledNotifSessionRef.current === incomingSessionId) return;
+    handledNotifSessionRef.current = incomingSessionId;
 
-    const timer = setTimeout(() => setFeedback(null), FEEDBACK_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [feedback]);
+    router.push({
+      pathname: '/student/scanner',
+      params: { sessionId: incomingSessionId },
+    });
+  }, [dataLoading, incomingSessionId, router]);
 
-  const showFeedback = useCallback(
-    (type: FeedbackType, message: string, withHistoryLink = false) => {
-      if (externalNotify) {
-        externalNotify({ type, message });
-        return;
-      }
-
-      setFeedback({
-        type,
-        message,
-        withHistoryLink,
-        key: Date.now(),
-      });
-    },
-    [externalNotify]
+  const sessionDates = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          mySessions
+            .map((s) => (typeof s.date === 'string' ? s.date : ''))
+            .filter(Boolean)
+        )
+      ),
+    [mySessions]
   );
 
-  // ==========================================
-  // OPEN ATTENDANCE FROM NOTIFICATION
-  // ==========================================
-
-  useEffect(() => {
-    if (!notificationSessionId) {
-      lastHandledSessionId.current = null;
-      return;
-    }
-
-    if (dataLoading || !student) {
-      return;
-    }
-
-    if (lastHandledSessionId.current === notificationSessionId) {
-      return;
-    }
-
-    const targetSession = mySessions.find((session) =>
-      sameId(session.id, notificationSessionId)
-    );
-
-    lastHandledSessionId.current = notificationSessionId;
-    router.setParams({ sessionId: '' });
-
-    if (!targetSession) {
-      setTimeout(() => {
-        showFeedback(
-          'error',
-          'Sesi praktikum tidak ditemukan. Periksa kembali jadwal praktikum.'
-        );
-      }, 0);
-      return;
-    }
-
-    if (targetSession.status !== SESSION_STATUS.ACTIVE) {
-      setTimeout(() => {
-        showFeedback('error', 'Sesi praktikum sudah tidak aktif.');
-      }, 0);
-      return;
-    }
-
-    // Membuka modal presensi otomatis
-    setTimeout(() => {
-      setSelectedSessionId(targetSession.id);
-    }, 0);
-  }, [
-    notificationSessionId,
-    dataLoading,
-    student,
-    mySessions,
-    router,
-    showFeedback,
-  ]);
-
-  // ==========================================
-  // MANUAL ATTENDANCE
-  // ==========================================
-
-  const handlePressAttend = (session: SessionInfo) => {
-    if (!student) {
-      showFeedback('error', MESSAGES.missingStudent);
-      return;
-    }
-
-    if (session.status !== SESSION_STATUS.ACTIVE) {
-      showFeedback('error', MESSAGES.sessionNotActive);
-      return;
-    }
-
-    if (isAttended(session.id)) {
-      showFeedback('info', MESSAGES.alreadyAttended);
-      return;
-    }
-
-    // Arahkan ke layar presensi terdedikasi dengan validasi GPS & radius
-    router.push({
-      pathname: '/student/attendance',
-      params: { sessionId: String(session.id) },
-    });
-  };
-
-  // ==========================================
-  // SUBMIT ATTENDANCE (MODAL FALLBACK)
-  // ==========================================
-
-  const handleSubmit = async (notes: string): Promise<SubmitResult> => {
-    if (!selectedSession) {
-      showFeedback('error', MESSAGES.missingSession);
-      return { ok: false, closeModal: true };
-    }
-
-    const result = await submitAttendance(selectedSession.id, notes);
-
-    if (result.ok) {
-      showFeedback('success', result.message ?? MESSAGES.success, true);
-    } else if (result.closeModal && result.message) {
-      showFeedback(result.tone ?? 'error', result.message);
-    }
-
-    return result;
-  };
-
-  // ==========================================
-  // SESSION DATES & FILTERING
-  // ==========================================
-
-  // Kumpulkan tanggal-tanggal sesi yang ada
-  const sessionDates = useMemo(() => {
-    const dates = new Set<string>();
-    mySessions.forEach((s) => {
-      if (typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date)) {
-        dates.add(s.date);
+  const handleSelectDate = useCallback(
+    (dateIso: string) => {
+      if (dateFilterActive && selectedDate === dateIso) {
+        setDateFilterActive(false);
+      } else {
+        setSelectedDate(dateIso);
+        setDateFilterActive(true);
       }
-    });
-    return Array.from(dates);
-  }, [mySessions]);
-
-  const handleSelectDate = (date: string) => {
-    setSelectedDate(date);
-    setDateFilterActive(true);
-  };
+    },
+    [dateFilterActive, selectedDate]
+  );
 
   const handleResetDate = () => {
-    setSelectedDate(getTodayIso());
+    setSelectedDate(getJakartaTodayString());
     setDateFilterActive(false);
   };
 
-  // Sesi yang difilter berdasarkan tanggal jika filter aktif
+  const toggleSection = (setter: React.Dispatch<React.SetStateAction<boolean>>) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setter((prev) => !prev);
+  };
+
+  const liveSessions = useMemo(
+    () => mySessions.filter((s) => s.status === SESSION_STATUS.ACTIVE),
+    [mySessions]
+  );
+
+  const primaryActiveSession = useMemo(
+    () =>
+      liveSessions.find((s) => !isAttended(s.id)) ?? liveSessions[0] ?? null,
+    [isAttended, liveSessions]
+  );
+
+  const nextUpcomingSession = useMemo(
+    () => mySessions.find((s) => s.status === SESSION_STATUS.PENDING) ?? null,
+    [mySessions]
+  );
+
   const displayedSessions = useMemo(() => {
     if (!dateFilterActive) return mySessions;
     return mySessions.filter((s) => s.date === selectedDate);
   }, [mySessions, selectedDate, dateFilterActive]);
 
-  // Kelompokkan sesi: Aktif, Mendatang, Selesai
   const activeSessions = useMemo(
     () => displayedSessions.filter((s) => s.status === SESSION_STATUS.ACTIVE),
     [displayedSessions]
@@ -277,15 +144,27 @@ const SessionsScreen = () => {
     [displayedSessions]
   );
 
-  // ==========================================
-  // LOADING / STUDENT CHECK
-  // ==========================================
+  const unpaidFinesCount = useMemo(
+    () =>
+      invoices.filter(
+        (inv) =>
+          inv.status === 'UNPAID' ||
+          inv.status === 'PENDING' ||
+          inv.status === 'FAILED'
+      ).length,
+    [invoices]
+  );
 
   if (dataLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>Memuat jadwal praktikum...</Text>
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <SkeletonBlock height={156} borderRadius={radius.lg} />
+          <View style={styles.skeletonSpacer} />
+          <SkeletonBlock height={76} borderRadius={radius.md} />
+          <View style={styles.skeletonSpacer} />
+          <SkeletonBlock height={180} borderRadius={radius.lg} />
+        </ScrollView>
       </View>
     );
   }
@@ -300,34 +179,135 @@ const SessionsScreen = () => {
     );
   }
 
+  const openQrScanner = (sessionId?: string) => {
+    router.push({
+      pathname: '/student/scanner',
+      params: sessionId ? { sessionId } : undefined,
+    });
+  };
+
+  const openManualEntry = (sessionId?: string) => {
+    router.push({
+      pathname: '/student/attendance',
+      params: sessionId ? { sessionId } : undefined,
+    });
+  };
+
   return (
     <View style={styles.container}>
-      {feedback ? (
-        <View style={styles.feedbackWrap} key={feedback.key}>
-          <FeedbackBanner
-            type={feedback.type}
-            message={feedback.message}
-            actionLabel={
-              feedback.withHistoryLink ? 'Lihat Riwayat Presensi' : undefined
-            }
-            onAction={
-              feedback.withHistoryLink
-                ? () => {
-                    setFeedback(null);
-                    router.push('/student/history');
-                  }
-                : undefined
-            }
-            onClose={() => setFeedback(null)}
-          />
-        </View>
-      ) : null}
-
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Weekly Calendar Navigation Strip */}
+        {/* HERO ATTENDANCE ACTION CARD */}
+        <AppCard padding="lg" highlighted={Boolean(primaryActiveSession)} style={styles.heroCard}>
+          <View style={styles.heroTopRow}>
+            <View style={styles.heroHeaderInfo}>
+              <Text style={styles.heroOverline}>PRESENSI PRAKTIKUM</Text>
+              <Text style={styles.heroTitle}>
+                {primaryActiveSession
+                  ? primaryActiveSession.courseName
+                  : nextUpcomingSession
+                  ? `Berikutnya: ${nextUpcomingSession.courseName}`
+                  : 'Belum Ada Sesi Dibuka'}
+              </Text>
+              <Text style={styles.heroMeta} numberOfLines={2}>
+                {primaryActiveSession
+                  ? `${primaryActiveSession.moduleCode} · ${primaryActiveSession.room} · Asprak ${primaryActiveSession.assistantName}`
+                  : nextUpcomingSession
+                  ? `${nextUpcomingSession.moduleCode} · ${nextUpcomingSession.startTime} WIB · ${nextUpcomingSession.room}`
+                  : 'Pindai QR Code atau masukkan kode 6 digit ketika sesi dimulai oleh Asprak.'}
+              </Text>
+            </View>
+
+            {primaryActiveSession ? (
+              <StatusBadge status="ACTIVE" size="sm" />
+            ) : nextUpcomingSession ? (
+              <StatusBadge status="PENDING" size="sm" />
+            ) : null}
+          </View>
+
+          <View style={styles.heroActions}>
+            <AppButton
+              label="SCAN QR PRESENSI"
+              variant="accent"
+              size="lg"
+              icon="qr-code-outline"
+              onPress={() => openQrScanner(primaryActiveSession ? String(primaryActiveSession.id) : undefined)}
+              fullWidth
+            />
+            <AppButton
+              label="Masukkan Kode Presensi 6 Digit"
+              variant="secondary"
+              size="md"
+              icon="keypad-outline"
+              onPress={() => openManualEntry(primaryActiveSession ? String(primaryActiveSession.id) : undefined)}
+              fullWidth
+            />
+          </View>
+        </AppCard>
+
+        {/* COMPACT SUMMARY STRIP */}
+        <View style={styles.statsStrip}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/student/history')}
+            style={({ pressed }) => [
+              styles.statPill,
+              styles.statPillSuccess,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.statValue, { color: colors.successDark }]}>
+              {myRecords.length}
+            </Text>
+            <Text style={styles.statLabel}>Total Hadir</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/student/maps')}
+            style={({ pressed }) => [
+              styles.statPill,
+              styles.statPillTeal,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.statValue, { color: colors.tealDark }]}>
+              {formatDisplayClass(student.className) || '-'}
+            </Text>
+            <Text style={styles.statLabel}>Kelas • Peta</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/student/payments')}
+            style={({ pressed }) => [
+              styles.statPill,
+              unpaidFinesCount > 0 && styles.statPillAlert,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              style={[
+                styles.statValue,
+                unpaidFinesCount > 0 && styles.statValueAlert,
+              ]}
+            >
+              {unpaidFinesCount}
+            </Text>
+            <Text
+              style={[
+                styles.statLabel,
+                unpaidFinesCount > 0 && styles.statLabelAlert,
+              ]}
+            >
+              Tagihan Denda
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* WEEKLY CALENDAR STRIP */}
         <WeeklyCalendarStrip
           selectedDate={selectedDate}
           onSelectDate={handleSelectDate}
@@ -335,77 +315,50 @@ const SessionsScreen = () => {
           onReset={dateFilterActive ? handleResetDate : undefined}
         />
 
-        {/* Status Callout Banner */}
-        {hasActiveSession ? (
-          <View style={styles.liveBanner}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveBannerText}>
-              Ada sesi praktikum yang sedang aktif! Pastikan Anda berada di lab
-              dan segera lakukan presensi.
-            </Text>
-          </View>
-        ) : !dateFilterActive ? (
-          <View style={styles.infoBanner}>
-            <Ionicons
-              name="information-circle-outline"
-              size={18}
-              color={colors.mochaDark}
-            />
-            <Text style={styles.infoBannerText}>
-              Belum ada sesi yang dibuka saat ini. Presensi dibuka saat asisten
-              memulai sesi praktikum.
-            </Text>
-          </View>
-        ) : null}
-
-        {/* Filter Status Indicator */}
         {dateFilterActive ? (
           <View style={styles.filterBar}>
             <Text style={styles.filterText}>
-              Menampilkan jadwal tanggal: <Text style={styles.bold}>{selectedDate}</Text>
+              Menampilkan jadwal <Text style={styles.filterDate}>{selectedDate}</Text>
             </Text>
             <Pressable onPress={handleResetDate} style={styles.clearFilterBtn}>
-              <Text style={styles.clearFilterText}>Tampilkan Semua</Text>
+              <Text style={styles.clearFilterText}>Semua Jadwal</Text>
             </Pressable>
           </View>
         ) : null}
 
-        {/* Empty State when no sessions */}
+        {/* SESSION SECTIONS */}
         {allSessions.length === 0 ? (
           <StudentEmptyState
             icon="calendar-outline"
             title="Jadwal Praktikum Belum Tersedia"
-            message="Belum ada jadwal praktikum yang terdaftar di sistem."
+            message="Belum ada jadwal praktikum yang terdaftar untuk kelas Anda."
           />
         ) : displayedSessions.length === 0 ? (
           <StudentEmptyState
             icon="calendar-outline"
             title="Tidak Ada Sesi Pada Tanggal Ini"
-            message="Pilih hari lain pada kalender di atas atau ketuk Tampilkan Semua."
+            message="Pilih tanggal lain di kalender atau ketuk Semua Jadwal."
           />
         ) : (
           <>
-            {/* SECTION 1: SEDANG BERLANGSUNG */}
             {activeSessions.length > 0 ? (
               <View style={styles.sectionWrap}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setActiveExpanded((prev) => !prev)}
+                  onPress={() => toggleSection(setActiveExpanded)}
                   style={styles.sectionHeader}
                 >
                   <View style={styles.sectionHeaderLeft}>
-                    <View style={styles.activeDotSm} />
+                    <View style={[styles.dot, { backgroundColor: colors.success }]} />
                     <Text style={styles.sectionTitle}>Sedang Berlangsung</Text>
-                    <View style={styles.countBadgeActive}>
-                      <Text style={styles.countTextActive}>
-                        {activeSessions.length}
-                      </Text>
+                    <View style={styles.countBadge}>
+                      <Text style={styles.countText}>{activeSessions.length}</Text>
                     </View>
                   </View>
                   <Ionicons
                     name={activeExpanded ? 'chevron-up' : 'chevron-down'}
                     size={18}
-                    color={colors.mochaDark}
+                    color={colors.textSecondary}
                   />
                 </Pressable>
 
@@ -417,7 +370,8 @@ const SessionsScreen = () => {
                         session={session}
                         attended={isAttended(session.id)}
                         attendance={findRecord(session.id)}
-                        onPressAttend={handlePressAttend}
+                        onPressAttend={(s) => openQrScanner(String(s.id))}
+                        onPressManualCode={(s) => openManualEntry(String(s.id))}
                       />
                     ))}
                   </View>
@@ -425,27 +379,24 @@ const SessionsScreen = () => {
               </View>
             ) : null}
 
-            {/* SECTION 2: AKAN DATANG */}
             {upcomingSessions.length > 0 ? (
               <View style={styles.sectionWrap}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setUpcomingExpanded((prev) => !prev)}
+                  onPress={() => toggleSection(setUpcomingExpanded)}
                   style={styles.sectionHeader}
                 >
                   <View style={styles.sectionHeaderLeft}>
-                    <View style={styles.upcomingDotSm} />
+                    <View style={[styles.dot, { backgroundColor: colors.warning }]} />
                     <Text style={styles.sectionTitle}>Sesi Mendatang</Text>
                     <View style={styles.countBadge}>
-                      <Text style={styles.countText}>
-                        {upcomingSessions.length}
-                      </Text>
+                      <Text style={styles.countText}>{upcomingSessions.length}</Text>
                     </View>
                   </View>
                   <Ionicons
                     name={upcomingExpanded ? 'chevron-up' : 'chevron-down'}
                     size={18}
-                    color={colors.mochaDark}
+                    color={colors.textSecondary}
                   />
                 </Pressable>
 
@@ -457,7 +408,7 @@ const SessionsScreen = () => {
                         session={session}
                         attended={isAttended(session.id)}
                         attendance={findRecord(session.id)}
-                        onPressAttend={handlePressAttend}
+                        onPressAttend={(s) => openQrScanner(String(s.id))}
                       />
                     ))}
                   </View>
@@ -465,27 +416,24 @@ const SessionsScreen = () => {
               </View>
             ) : null}
 
-            {/* SECTION 3: SESI SELESAI */}
             {closedSessions.length > 0 ? (
               <View style={styles.sectionWrap}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setClosedExpanded((prev) => !prev)}
+                  onPress={() => toggleSection(setClosedExpanded)}
                   style={styles.sectionHeader}
                 >
                   <View style={styles.sectionHeaderLeft}>
-                    <View style={styles.closedDotSm} />
+                    <View style={[styles.dot, { backgroundColor: colors.neutral }]} />
                     <Text style={styles.sectionTitle}>Sesi Selesai</Text>
-                    <View style={styles.countBadgeMuted}>
-                      <Text style={styles.countTextMuted}>
-                        {closedSessions.length}
-                      </Text>
+                    <View style={styles.countBadge}>
+                      <Text style={styles.countText}>{closedSessions.length}</Text>
                     </View>
                   </View>
                   <Ionicons
                     name={closedExpanded ? 'chevron-up' : 'chevron-down'}
                     size={18}
-                    color={colors.mochaDark}
+                    color={colors.textSecondary}
                   />
                 </Pressable>
 
@@ -497,7 +445,7 @@ const SessionsScreen = () => {
                         session={session}
                         attended={isAttended(session.id)}
                         attendance={findRecord(session.id)}
-                        onPressAttend={handlePressAttend}
+                        onPressAttend={(s) => openQrScanner(String(s.id))}
                       />
                     ))}
                   </View>
@@ -507,18 +455,9 @@ const SessionsScreen = () => {
           </>
         )}
       </ScrollView>
-
-      {/* FORMULIR PRESENSI MODAL FALLBACK */}
-      <AttendanceModal
-        visible={selectedSession !== null}
-        session={selectedSession}
-        student={student}
-        onClose={() => setSelectedSessionId(null)}
-        onSubmit={handleSubmit}
-      />
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -531,88 +470,120 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: spacing.lg,
     paddingBottom: spacing.xxxl * 2,
+    gap: spacing.md,
   },
-  feedbackWrap: {
-    position: 'absolute',
-    top: spacing.sm,
-    left: spacing.lg,
-    right: spacing.lg,
-    zIndex: 20,
+  skeletonSpacer: {
+    height: spacing.md,
   },
-  liveBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.sageSoft,
-    borderWidth: 1,
-    borderColor: colors.sage,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.md,
+  heroCard: {
+    gap: spacing.md,
   },
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.success,
-    marginRight: spacing.sm,
-  },
-  liveBannerText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.successDark,
-    lineHeight: 18,
-  },
-  infoBanner: {
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: colors.sand,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-    borderRadius: radius.lg,
-    padding: spacing.md,
-    marginBottom: spacing.md,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  infoBannerText: {
+  heroHeaderInfo: {
     flex: 1,
-    marginLeft: spacing.sm,
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.mochaDark,
+    gap: 3,
+  },
+  heroOverline: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    color: colors.accent,
+  },
+  heroTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
+    lineHeight: 24,
+  },
+  heroMeta: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 19,
+  },
+  heroActions: {
+    gap: spacing.sm,
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  statPill: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+  },
+  statPillSuccess: {
+    backgroundColor: colors.successSoft,
+    borderColor: '#A7F3D0',
+  },
+  statPillTeal: {
+    backgroundColor: colors.tealSoft,
+    borderColor: '#99F6E4',
+  },
+  statPillAlert: {
+    backgroundColor: colors.dangerSoft,
+    borderColor: '#FECACA',
+  },
+  statValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  statValueAlert: {
+    color: colors.danger,
+  },
+  statLabel: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  statLabelAlert: {
+    color: colors.dangerDark,
+    fontWeight: '600',
   },
   filterBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.border,
   },
   filterText: {
     fontSize: 12,
     color: colors.textSecondary,
   },
-  bold: {
-    fontWeight: '800',
-    color: colors.mochaDark,
+  filterDate: {
+    fontWeight: '700',
+    color: colors.text,
   },
   clearFilterBtn: {
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
     borderRadius: radius.pill,
-    backgroundColor: colors.sand,
+    backgroundColor: colors.primarySoft,
   },
   clearFilterText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: colors.mochaDark,
+    fontWeight: '600',
+    color: colors.primary,
   },
   sectionWrap: {
-    marginBottom: spacing.lg,
+    marginTop: spacing.xs,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -624,85 +595,33 @@ const styles = StyleSheet.create({
   sectionHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: radius.pill,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.mochaDark,
-  },
-  activeDotSm: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.success,
-  },
-  upcomingDotSm: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.butterCreamDark,
-  },
-  closedDotSm: {
-    width: 8,
-    height: 8,
-    borderRadius: radius.pill,
-    backgroundColor: colors.textMuted,
-  },
-  countBadgeActive: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: colors.sageSoft,
-    borderWidth: 1,
-    borderColor: colors.sage,
-  },
-  countTextActive: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.successDark,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
   },
   countBadge: {
+    backgroundColor: colors.surfaceSubtle,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.pill,
-    backgroundColor: colors.butterCreamSoft,
-    borderWidth: 1,
-    borderColor: colors.butterCream,
   },
   countText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: colors.butterCreamDark,
-  },
-  countBadgeMuted: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
-  countTextMuted: {
-    fontSize: 11,
     fontWeight: '700',
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   sectionCards: {
     gap: spacing.xs,
   },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  loadingText: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginTop: spacing.md,
-    textAlign: 'center',
+  pressed: {
+    opacity: 0.78,
   },
 });
-
-export default SessionsScreen;

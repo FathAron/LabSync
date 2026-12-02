@@ -1,0 +1,1080 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import { AppButton, AppCard, SkeletonBlock } from '../../../components/ui';
+import StatusBadge from '../../../components/StatusBadge';
+import AttendanceSummaryModal from '../../assistant/components/AttendanceSummaryModal';
+import { QrCodeSvg } from './QrCodeSvg';
+import {
+  closeSessionAttendanceChallenge,
+  requestSessionAttendanceChallenge,
+} from '../../../services/attendanceQrService';
+import { useApp } from '../../../context/AppContext';
+import { usePracticum } from '../../../hooks/usePracticum';
+import { useLeave } from '../../../hooks/useLeave';
+import type {
+  AttendanceChallengePayload,
+  AttendanceRecord,
+  LeaveRequest,
+  Session,
+} from '../../../types/models';
+import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../../styles/theme';
+import { formatSessionDate } from '../../../utils/dateUtils';
+import { formatDisplayClass, isClassMatching } from '../../../utils/classUtils';
+
+interface AssistantQrSessionViewProps {
+  sessionId: string;
+  onBack: () => void;
+}
+
+const formatCountdown = (seconds: number): string => {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  if (mins <= 0) return `${rem} dtk`;
+  return `${mins}m ${String(rem).padStart(2, '0')}d`;
+};
+
+export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
+  sessionId,
+  onBack,
+}) => {
+  const { width } = useWindowDimensions();
+  const { showToast } = useApp();
+  const { sessions, students, getAttendanceForSession, closeSession } = usePracticum();
+  const { leaveRequests } = useLeave();
+
+  const liveSession: Session | null = useMemo(
+    () => sessions.find((s) => s.id === sessionId) ?? null,
+    [sessionId, sessions]
+  );
+
+  const liveAttendees: AttendanceRecord[] = useMemo(
+    () => getAttendanceForSession(sessionId),
+    [getAttendanceForSession, sessionId]
+  );
+
+  const approvedLeaves: LeaveRequest[] = useMemo(
+    () =>
+      leaveRequests.filter(
+        (req) => req.sessionId === sessionId && req.status === 'APPROVED'
+      ),
+    [leaveRequests, sessionId]
+  );
+
+  const [challenge, setChallenge] = useState<AttendanceChallengePayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshingQr, setRefreshingQr] = useState(false);
+  const [regeneratingCode, setRegeneratingCode] = useState(false);
+  const [closingSession, setClosingSession] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedRecently, setCopiedRecently] = useState(false);
+  const [recapVisible, setRecapVisible] = useState(false);
+
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+  const autoRefreshingRef = useRef(false);
+
+  const qrSize = useMemo(() => {
+    if (width >= 900) return 280;
+    if (width >= 600) return 256;
+    return Math.min(236, Math.max(192, width - 110));
+  }, [width]);
+
+  const fetchChallenge = useCallback(
+    async (opts: {
+      startSession?: boolean;
+      forceRefreshQr?: boolean;
+      regenerateManualCode?: boolean;
+      silent?: boolean;
+    } = {}) => {
+      if (!opts.silent) {
+        if (opts.forceRefreshQr) setRefreshingQr(true);
+        else if (opts.regenerateManualCode) setRegeneratingCode(true);
+        else setLoading(true);
+      }
+      setErrorMsg(null);
+
+      try {
+        const res = await requestSessionAttendanceChallenge({
+          sessionId,
+          startSession: opts.startSession,
+          forceRefreshQr: opts.forceRefreshQr,
+          regenerateManualCode: opts.regenerateManualCode,
+        });
+
+        if (!res.ok || !res.data) {
+          setErrorMsg(res.message || 'Gagal memuat QR presensi.');
+          return;
+        }
+
+        const serverMs = Date.parse(res.data.serverNow);
+        if (!Number.isNaN(serverMs)) {
+          setServerOffsetMs(serverMs - Date.now());
+        }
+        setChallenge(res.data);
+      } finally {
+        setLoading(false);
+        setRefreshingQr(false);
+        setRegeneratingCode(false);
+        autoRefreshingRef.current = false;
+      }
+    },
+    [sessionId]
+  );
+
+  // Initial load: bila sesi belum ACTIVE di Firestore lokal, minta backend startSession -> ACTIVE + terbitkan QR
+  useEffect(() => {
+    let active = true;
+    const shouldStart = liveSession?.status !== 'ACTIVE';
+
+    const loadInitial = async () => {
+      const res = await requestSessionAttendanceChallenge({
+        sessionId,
+        startSession: shouldStart,
+      });
+      if (!active) return;
+
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || 'Gagal memuat QR presensi.');
+      } else {
+        setErrorMsg(null);
+        const serverMs = Date.parse(res.data.serverNow);
+        if (!Number.isNaN(serverMs)) {
+          setServerOffsetMs(serverMs - Date.now());
+        }
+        setChallenge(res.data);
+      }
+      setLoading(false);
+    };
+
+    void loadInitial();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  // 1-second timer for live QR & manual code countdown + auto-rotation
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowTickMs(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const adjustedNowMs = nowTickMs + serverOffsetMs;
+  const qrRemainingSec = challenge
+    ? Math.max(0, Math.ceil((Date.parse(challenge.qrExpiresAt) - adjustedNowMs) / 1000))
+    : 0;
+  const manualRemainingSec = challenge
+    ? Math.max(
+        0,
+        Math.ceil((Date.parse(challenge.manualExpiresAt) - adjustedNowMs) / 1000)
+      )
+    : 0;
+
+  useEffect(() => {
+    if (!challenge || loading) return;
+    const effectiveStatus = liveSession?.status || challenge.session.status;
+    if (effectiveStatus !== 'ACTIVE') return;
+
+    if ((qrRemainingSec <= 1 || manualRemainingSec <= 1) && !autoRefreshingRef.current) {
+      autoRefreshingRef.current = true;
+      void fetchChallenge({
+        silent: true,
+        forceRefreshQr: qrRemainingSec <= 1,
+        regenerateManualCode: manualRemainingSec <= 1,
+      });
+    }
+  }, [
+    challenge,
+    fetchChallenge,
+    liveSession?.status,
+    loading,
+    manualRemainingSec,
+    qrRemainingSec,
+  ]);
+
+  const handleCopyCode = async () => {
+    if (!challenge?.manualCode) return;
+    await Clipboard.setStringAsync(challenge.manualCode);
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => {});
+    }
+    setCopiedRecently(true);
+    showToast(`Kode ${challenge.manualCode} disalin ke clipboard.`, 'success');
+    setTimeout(() => setCopiedRecently(false), 2200);
+  };
+
+  const handleCloseSession = () => {
+    const courseName = liveSession?.courseName || challenge?.session.courseName || 'sesi ini';
+    Alert.alert(
+      'Tutup Sesi Praktikum?',
+      `Menutup ${courseName} akan langsung menonaktifkan QR Code dan kode presensi 6 digit.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya, Tutup Sesi',
+          style: 'destructive',
+          onPress: async () => {
+            setClosingSession(true);
+            try {
+              const apiRes = await closeSessionAttendanceChallenge(sessionId);
+              if (!apiRes.ok) {
+                // Fallback tutup sesi langsung agar tidak buntu jika backend terputus sementara
+                const fallbackRes = await closeSession(sessionId);
+                if (!fallbackRes.ok) {
+                  showToast(fallbackRes.message, 'error');
+                  return;
+                }
+              }
+              showToast('Sesi praktikum dan token QR telah ditutup.', 'success');
+              onBack();
+            } finally {
+              setClosingSession(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const enrolledStudents = useMemo(() => {
+    const classTarget =
+      liveSession?.targetClassCode ||
+      liveSession?.mainClass ||
+      liveSession?.className ||
+      challenge?.session.className ||
+      '';
+    if (!classTarget) return [];
+    return students
+      .filter((stu) =>
+        isClassMatching(stu.classCode || stu.className, classTarget)
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [
+    challenge?.session.className,
+    liveSession?.className,
+    liveSession?.mainClass,
+    liveSession?.targetClassCode,
+    students,
+  ]);
+
+  const absentStudents = useMemo(() => {
+    const coveredUids = new Set<string>();
+    liveAttendees.forEach((rec) => coveredUids.add(rec.studentId));
+    approvedLeaves.forEach((req) => coveredUids.add(req.studentId));
+    return enrolledStudents.filter((stu) => !coveredUids.has(stu.uid));
+  }, [approvedLeaves, enrolledStudents, liveAttendees]);
+
+  // Hitung monitoring real-time langsung dari snapshot Firestore + metadata sesi
+  const metrics = useMemo(() => {
+    const capacity = Math.max(
+      0,
+      liveSession?.totalStudents ?? challenge?.session.totalStudents ?? 0,
+      enrolledStudents.length
+    );
+    const attendedUids = new Set<string>();
+    let onTime = 0;
+    let late = 0;
+    let excusedRecords = 0;
+
+    liveAttendees.forEach((rec) => {
+      attendedUids.add(rec.studentId);
+      const st = rec.attendanceStatus || 'ON_TIME';
+      if (rec.status === 'EXCUSED' || st === 'EXCUSED') {
+        excusedRecords += 1;
+      } else if (st === 'LATE') {
+        late += 1;
+      } else {
+        onTime += 1;
+      }
+    });
+
+    let approvedExtra = 0;
+    approvedLeaves.forEach((req) => {
+      if (!attendedUids.has(req.studentId)) {
+        approvedExtra += 1;
+      }
+    });
+
+    const present = onTime + late;
+    const excused = excusedRecords + approvedExtra;
+    const absent =
+      enrolledStudents.length > 0
+        ? absentStudents.length
+        : Math.max(0, capacity - present - excused);
+
+    return {
+      capacity,
+      present,
+      onTime,
+      late,
+      excused,
+      absent,
+    };
+  }, [
+    absentStudents.length,
+    approvedLeaves,
+    challenge?.session.totalStudents,
+    enrolledStudents.length,
+    liveAttendees,
+    liveSession?.totalStudents,
+  ]);
+
+  const sortedRecent = useMemo(
+    () =>
+      [...liveAttendees]
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+        .slice(0, 10),
+    [liveAttendees]
+  );
+
+  const sessionInfo = liveSession || challenge?.session;
+  const sessionStatus = liveSession?.status || challenge?.session.status || 'ACTIVE';
+  const isClosed = sessionStatus === 'CLOSED';
+  const displayQrProgress =
+    challenge && challenge.qrDurationSeconds > 0
+      ? Math.min(100, Math.max(0, (qrRemainingSec / challenge.qrDurationSeconds) * 100))
+      : 0;
+
+  return (
+    <View style={styles.root}>
+      {/* Sticky Minimal Top Navigation */}
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onBack}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+          hitSlop={8}
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.text} />
+          <Text style={styles.backText}>Kembali</Text>
+        </Pressable>
+
+        <StatusBadge status={sessionStatus} size="sm" />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.container}>
+          {/* Session Info Banner */}
+          {sessionInfo ? (
+            <AppCard padding="md" style={styles.headerCard}>
+              <View style={styles.headerTop}>
+                <View style={styles.classPill}>
+                  <Text style={styles.classPillText}>
+                    {formatDisplayClass(sessionInfo.className)}
+                  </Text>
+                </View>
+                <Text style={styles.meetingTag}>{sessionInfo.moduleCode}</Text>
+              </View>
+
+              <Text style={styles.courseTitle}>{sessionInfo.courseName}</Text>
+              {sessionInfo.moduleTitle ? (
+                <Text style={styles.moduleSubtitle}>{sessionInfo.moduleTitle}</Text>
+              ) : null}
+
+              <View style={styles.metaGrid}>
+                <MetaChip
+                  icon="business-outline"
+                  label={
+                    sessionInfo.laboratoryName || sessionInfo.room || 'Laboratorium'
+                  }
+                />
+                <MetaChip
+                  icon="calendar-outline"
+                  label={formatSessionDate(sessionInfo.date)}
+                />
+                <MetaChip
+                  icon="time-outline"
+                  label={`${sessionInfo.startTime} - ${sessionInfo.endTime} WIB`}
+                />
+                <MetaChip
+                  icon="person-outline"
+                  label={`Asprak: ${sessionInfo.assistantName}`}
+                />
+              </View>
+            </AppCard>
+          ) : null}
+
+          {/* Error Notice */}
+          {errorMsg ? (
+            <AppCard padding="md" style={styles.errorCard}>
+              <View style={styles.errorRow}>
+                <Ionicons name="alert-circle-outline" size={20} color={colors.danger} />
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+              <AppButton
+                label="Coba Muat Ulang QR"
+                variant="secondary"
+                size="sm"
+                icon="refresh-outline"
+                onPress={() => {
+                  void fetchChallenge({ startSession: liveSession?.status === 'PENDING' });
+                }}
+              />
+            </AppCard>
+          ) : null}
+
+          {/* Main Grid: QR + Manual Code */}
+          {!isClosed ? (
+            <View style={[styles.qrGrid, width >= 780 && styles.qrGridWide]}>
+              {/* QR Code Projection Card */}
+              <AppCard padding="lg" style={[styles.qrCard, width >= 780 && styles.flexCol]}>
+                <View style={styles.cardHeaderRow}>
+                  <View>
+                    <Text style={styles.sectionOverline}>SCAN QR CODE PRESENSI</Text>
+                    <Text style={styles.cardCaption}>
+                      Tampilkan di layar proyektor ruang praktikum
+                    </Text>
+                  </View>
+                  {refreshingQr ? (
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  ) : null}
+                </View>
+
+                {loading && !challenge ? (
+                  <View style={styles.skeletonCenter}>
+                    <SkeletonBlock width={qrSize} height={qrSize} borderRadius={radius.lg} />
+                  </View>
+                ) : challenge ? (
+                  <View style={styles.qrCenter}>
+                    <QrCodeSvg value={challenge.qrPayload} size={qrSize} />
+
+                    {/* Countdown Progress Bar */}
+                    <View style={styles.ttlBlock}>
+                      <View style={styles.ttlRow}>
+                        <Text style={styles.ttlLabel}>Rotasi QR otomatis</Text>
+                        <Text style={styles.ttlValue}>{qrRemainingSec} detik</Text>
+                      </View>
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            { width: `${displayQrProgress}%` },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+
+                <AppButton
+                  label="Refresh QR Sekarang"
+                  variant="secondary"
+                  icon="refresh-outline"
+                  loading={refreshingQr}
+                  disabled={loading}
+                  fullWidth
+                  onPress={() => {
+                    void fetchChallenge({ forceRefreshQr: true });
+                  }}
+                />
+              </AppCard>
+
+              {/* 6-Digit Manual Code Card */}
+              <AppCard padding="lg" style={[styles.manualCard, width >= 780 && styles.flexCol]}>
+                <View>
+                  <Text style={styles.sectionOverline}>KODE PRESENSI MANUAL</Text>
+                  <Text style={styles.cardCaption}>
+                    Alternatif bagi praktikan apabila kamera terkendala
+                  </Text>
+                </View>
+
+                {loading && !challenge ? (
+                  <SkeletonBlock width="100%" height={84} borderRadius={radius.md} />
+                ) : challenge ? (
+                  <View style={styles.codeBox}>
+                    <Text style={styles.manualCodeDigits} selectable>
+                      {challenge.manualCode}
+                    </Text>
+                    <Text style={styles.codeExpiryText}>
+                      Berlaku {formatCountdown(manualRemainingSec)} lagi
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.codeActions}>
+                  <AppButton
+                    label={copiedRecently ? 'Tersalin' : 'Salin Kode'}
+                    variant="primary"
+                    icon={copiedRecently ? 'checkmark-outline' : 'copy-outline'}
+                    disabled={!challenge || loading}
+                    onPress={() => {
+                      void handleCopyCode();
+                    }}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="Regenerate"
+                    variant="secondary"
+                    icon="sync-outline"
+                    loading={regeneratingCode}
+                    disabled={!challenge || loading}
+                    onPress={() => {
+                      void fetchChallenge({ regenerateManualCode: true });
+                    }}
+                    style={styles.flexBtn}
+                  />
+                </View>
+
+                <View style={styles.securityNote}>
+                  <Ionicons name="lock-closed-outline" size={14} color={colors.textMuted} />
+                  <Text style={styles.securityNoteText}>
+                    Token diacak dan diverifikasi server. Satu praktikan hanya tercatat satu kali per sesi.
+                  </Text>
+                </View>
+              </AppCard>
+            </View>
+          ) : (
+            <AppCard padding="lg" style={styles.closedNoticeCard}>
+              <Ionicons name="lock-closed" size={24} color={colors.textMuted} />
+              <Text style={styles.closedTitle}>Sesi Praktikum Telah Ditutup</Text>
+              <Text style={styles.closedSubtitle}>
+                Seluruh QR Code dan kode presensi manual untuk sesi ini sudah dinonaktifkan.
+              </Text>
+            </AppCard>
+          )}
+
+          {/* Real-Time Monitoring Card */}
+          <AppCard padding="md" style={styles.monitoringCard}>
+            <View style={styles.monitoringHeader}>
+              <View>
+                <Text style={styles.monitoringTitle}>Monitoring Kehadiran Real-Time</Text>
+                <Text style={styles.monitoringSubtitle}>
+                  Total terdaftar: {metrics.capacity} praktikan
+                </Text>
+              </View>
+
+              <AppButton
+                label="Lihat Daftar"
+                variant="secondary"
+                size="sm"
+                icon="people-outline"
+                onPress={() => setRecapVisible(true)}
+              />
+            </View>
+
+            <View style={styles.kpiRow}>
+              <KpiTile
+                value={metrics.onTime}
+                label="Tepat Waktu"
+                toneBg={colors.successSoft}
+                toneFg={colors.successDark}
+              />
+              <KpiTile
+                value={metrics.late}
+                label="Terlambat"
+                toneBg={colors.warningSoft}
+                toneFg={colors.warningDark}
+              />
+              <KpiTile
+                value={metrics.excused}
+                label="Izin"
+                toneBg={colors.accentSoft}
+                toneFg={colors.accentDark}
+              />
+              <KpiTile
+                value={metrics.absent}
+                label="Belum Hadir"
+                toneBg={colors.surfaceSubtle}
+                toneFg={colors.textSecondary}
+              />
+            </View>
+
+            {sortedRecent.length > 0 ? (
+              <View style={styles.recentBlock}>
+                <Text style={styles.recentHeader}>CHECK-IN TERBARU</Text>
+                {sortedRecent.map((item) => (
+                  <View key={item.id} style={styles.recentRow}>
+                    <View style={styles.recentInfo}>
+                      <Text style={styles.recentName} numberOfLines={1}>
+                        {item.studentName}
+                      </Text>
+                      <Text style={styles.recentMeta}>
+                        NIM {item.studentNim || '-'} · {item.attendedAt} ·{' '}
+                        {item.verificationMethod === 'MANUAL_CODE' ? 'Kode 6 Digit' : 'QR Scan'}
+                      </Text>
+                    </View>
+                    <StatusBadge
+                      status={item.attendanceStatus || 'ON_TIME'}
+                      size="sm"
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.emptyRecentText}>
+                Belum ada praktikan yang melakukan presensi pada sesi ini.
+              </Text>
+            )}
+
+            {/* Daftar Praktikan yang Belum Hadir */}
+            <View style={styles.recentBlock}>
+              <Text style={styles.recentHeader}>
+                BELUM HADIR ({absentStudents.length > 0 ? absentStudents.length : metrics.absent})
+              </Text>
+              {absentStudents.length > 0 ? (
+                absentStudents.slice(0, 12).map((stu) => (
+                  <View key={stu.uid} style={styles.recentRow}>
+                    <View style={styles.recentInfo}>
+                      <Text style={styles.recentName} numberOfLines={1}>
+                        {stu.name}
+                      </Text>
+                      <Text style={styles.recentMeta}>
+                        NIM {stu.nim || '-'} · {formatDisplayClass(stu.classCode || stu.className)}
+                      </Text>
+                    </View>
+                    <View style={styles.absentPill}>
+                      <Text style={styles.absentPillText}>Belum Hadir</Text>
+                    </View>
+                  </View>
+                ))
+              ) : enrolledStudents.length > 0 ? (
+                <Text style={styles.allPresentText}>
+                  Seluruh praktikan terdaftar di kelas ini sudah hadir atau memiliki izin disetujui.
+                </Text>
+              ) : (
+                <Text style={styles.emptyRecentText}>
+                  {metrics.absent > 0
+                    ? `${metrics.absent} praktikan belum melakukan presensi.`
+                    : 'Semua praktikan pada sesi ini telah tercatat.'}
+                </Text>
+              )}
+              {absentStudents.length > 12 ? (
+                <Pressable onPress={() => setRecapVisible(true)} style={styles.viewMoreAbsent}>
+                  <Text style={styles.viewMoreAbsentText}>
+                    Lihat {absentStudents.length - 12} praktikan lainnya di Rekap →
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </AppCard>
+
+          {/* Session Actions Footer */}
+          <View style={styles.footerActions}>
+            {!isClosed ? (
+              <AppButton
+                label={closingSession ? 'Menutup Sesi...' : 'Tutup Sesi Praktikum'}
+                variant="danger"
+                icon="lock-closed-outline"
+                loading={closingSession}
+                fullWidth
+                onPress={handleCloseSession}
+              />
+            ) : null}
+          </View>
+        </View>
+      </ScrollView>
+
+      <AttendanceSummaryModal
+        visible={recapVisible}
+        session={liveSession}
+        records={liveAttendees}
+        approvedLeaves={approvedLeaves}
+        onClose={() => setRecapVisible(false)}
+      />
+    </View>
+  );
+};
+
+const MetaChip: React.FC<{
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+}> = ({ icon, label }) => (
+  <View style={styles.metaChip}>
+    <Ionicons name={icon} size={14} color={colors.textMuted} />
+    <Text style={styles.metaChipText} numberOfLines={1}>
+      {label}
+    </Text>
+  </View>
+);
+
+const KpiTile: React.FC<{
+  value: number;
+  label: string;
+  toneBg: string;
+  toneFg: string;
+}> = ({ value, label, toneBg, toneFg }) => (
+  <View style={[styles.kpiTile, { backgroundColor: toneBg }]}>
+    <Text style={[styles.kpiValue, { color: toneFg }]}>{value}</Text>
+    <Text style={[styles.kpiLabel, { color: toneFg }]} numberOfLines={1}>
+      {label}
+    </Text>
+  </View>
+);
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm + 2,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  backText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  scrollContent: {
+    padding: spacing.lg,
+    paddingBottom: spacing.xxl * 2,
+  },
+  container: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
+    gap: spacing.md,
+  },
+  headerCard: {
+    gap: spacing.xs,
+  },
+  headerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  classPill: {
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  classPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  meetingTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  courseTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.text,
+    lineHeight: 26,
+  },
+  moduleSubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+  },
+  metaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surfaceSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+  },
+  metaChipText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    maxWidth: 220,
+  },
+  errorCard: {
+    borderColor: '#FECACA',
+    backgroundColor: colors.dangerSoft,
+    gap: spacing.sm,
+  },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.dangerDark,
+    fontWeight: '500',
+  },
+  qrGrid: {
+    gap: spacing.md,
+  },
+  qrGridWide: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  flexCol: {
+    flex: 1,
+  },
+  qrCard: {
+    gap: spacing.md,
+  },
+  manualCard: {
+    gap: spacing.md,
+    justifyContent: 'space-between',
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  sectionOverline: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    color: colors.primary,
+  },
+  cardCaption: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  skeletonCenter: {
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+  },
+  qrCenter: {
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  ttlBlock: {
+    width: '100%',
+    gap: 6,
+  },
+  ttlRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  ttlLabel: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  ttlValue: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceSubtle,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+  },
+  codeBox: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    borderRadius: radius.lg,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    gap: 6,
+  },
+  manualCodeDigits: {
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: 8,
+    color: colors.primary,
+    fontVariant: ['tabular-nums'],
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
+  },
+  codeExpiryText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  codeActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  securityNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: colors.surfaceSubtle,
+    padding: spacing.sm + 2,
+    borderRadius: radius.sm,
+  },
+  securityNoteText: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textMuted,
+    lineHeight: 16,
+  },
+  closedNoticeCard: {
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  closedTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  closedSubtitle: {
+    fontSize: 13,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  monitoringCard: {
+    gap: spacing.md,
+  },
+  monitoringHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  monitoringTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  monitoringSubtitle: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  kpiRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  kpiTile: {
+    flex: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.xs,
+    alignItems: 'center',
+  },
+  kpiValue: {
+    fontSize: 20,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  kpiLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  recentBlock: {
+    gap: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: spacing.md,
+  },
+  recentHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.6,
+    marginBottom: 4,
+  },
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surfaceSubtle,
+    gap: spacing.sm,
+  },
+  recentInfo: {
+    flex: 1,
+  },
+  recentName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  recentMeta: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  emptyRecentText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    textAlign: 'center',
+    paddingVertical: spacing.md,
+  },
+  absentPill: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  absentPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  allPresentText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.successDark,
+    paddingVertical: spacing.xs,
+  },
+  viewMoreAbsent: {
+    paddingVertical: spacing.xs + 2,
+    alignItems: 'center',
+  },
+  viewMoreAbsentText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accentDark,
+  },
+  footerActions: {
+    marginTop: spacing.xs,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+});
+
+export default AssistantQrSessionView;

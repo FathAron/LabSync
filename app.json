@@ -34,6 +34,12 @@
       "expo-router",
       "expo-status-bar",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "LabSync memerlukan akses kamera untuk memindai QR Code presensi praktikum."
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "LabSync menggunakan lokasi perangkat untuk memvalidasi presensi dan menampilkan posisi pengguna pada peta."

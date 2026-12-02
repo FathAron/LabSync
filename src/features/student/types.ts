@@ -39,6 +39,9 @@ export interface AttendanceInfo {
   sessionId: Id | undefined;
   studentId: Id | undefined;
   timestamp: unknown;
+  status?: string;
+  attendanceStatus?: 'ON_TIME' | 'LATE' | 'EXCUSED';
+  lateMinutes?: number;
   notes: string;
   raw: unknown;
 }

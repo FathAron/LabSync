@@ -969,9 +969,14 @@ const start = async () => {
       dispatchNotification,
       getTokensForStudent,
     });
+    const { attachAttendanceRoutes } = require('./attendanceServer');
+    attachAttendanceRoutes(paymentServer, {
+      db,
+      auth: adminAuth,
+    });
     await new Promise((resolve) => {
       paymentServer.listen(port, () => {
-        console.log(`[PAYMENT SERVER] Listening on http://localhost:${port}`);
+        console.log(`[API SERVER] Payment & QR Attendance API listening on http://localhost:${port}`);
         resolve();
       });
     });

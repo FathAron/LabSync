@@ -107,7 +107,7 @@ const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
             style={({ pressed }) => [styles.arrowBtn, pressed && styles.pressed]}
             hitSlop={8}
           >
-            <Ionicons name="chevron-back" size={16} color={colors.mochaDark} />
+            <Ionicons name="chevron-back" size={16} color={colors.primary} />
           </Pressable>
 
           <View style={styles.rangeBadge}>
@@ -121,7 +121,7 @@ const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
             style={({ pressed }) => [styles.arrowBtn, pressed && styles.pressed]}
             hitSlop={8}
           >
-            <Ionicons name="chevron-forward" size={16} color={colors.mochaDark} />
+            <Ionicons name="chevron-forward" size={16} color={colors.primary} />
           </Pressable>
         </View>
 
@@ -241,20 +241,20 @@ const styles = StyleSheet.create({
   rangeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   resetBtn: {
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: 5,
     borderRadius: radius.pill,
-    backgroundColor: colors.butterCreamSoft,
+    backgroundColor: colors.tealSoft,
     borderWidth: 1,
-    borderColor: colors.butterCream,
+    borderColor: '#99F6E4',
   },
   resetText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.butterCreamDark,
+    color: colors.tealDark,
   },
   daysRow: {
     flexDirection: 'row',
@@ -274,12 +274,12 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
   },
   dayPillToday: {
-    borderColor: colors.sage,
-    backgroundColor: colors.sageSoft,
+    borderColor: colors.teal,
+    backgroundColor: colors.tealSoft,
   },
   dayPillSelected: {
-    backgroundColor: colors.mocha,
-    borderColor: colors.mochaDark,
+    backgroundColor: colors.accent,
+    borderColor: colors.accentDark,
     transform: [{ scale: 1.03 }],
     ...theme.shadows.card,
   },
@@ -290,11 +290,11 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   dayNameSelected: {
-    color: colors.sand,
+    color: '#DBEAFE',
     fontWeight: '700',
   },
   dayNameToday: {
-    color: colors.sageDark,
+    color: colors.tealDark,
     fontWeight: '700',
   },
   dateNum: {
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   dateNumToday: {
-    color: colors.sageDark,
+    color: colors.tealDark,
   },
   dotPlaceholder: {
     width: 5,
@@ -316,10 +316,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   dotActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.teal,
   },
   dotSelected: {
-    backgroundColor: colors.butterCream,
+    backgroundColor: '#FFFFFF',
   },
   pressed: {
     opacity: 0.7,
