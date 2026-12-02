@@ -12,15 +12,15 @@ interface LeaveStatusCardProps {
 const STATUS_CONFIG = {
   PENDING: {
     label: 'Menunggu Pemeriksaan',
-    background: colors.butterCreamSoft,
-    borderColor: colors.butterCream,
-    color: colors.butterCreamDark,
+    background: colors.warningSoft,
+    borderColor: colors.warning,
+    color: colors.warningDark,
     icon: 'time-outline' as const,
   },
   APPROVED: {
     label: 'Disetujui Asisten',
-    background: colors.sageSoft,
-    borderColor: colors.sage,
+    background: colors.successSoft,
+    borderColor: colors.success,
     color: colors.successDark,
     icon: 'checkmark-circle-outline' as const,
   },
@@ -116,7 +116,10 @@ const LeaveStatusCard: React.FC<LeaveStatusCardProps> = ({ request }) => {
       {/* AI Inference Advisory Section */}
       <View style={styles.aiContainer}>
         <View style={styles.aiHeader}>
-          <Text style={styles.aiTitle}>✨ Klasifikasi AI</Text>
+          <View style={styles.aiTitleRow}>
+            <Ionicons name="sparkles-outline" size={14} color={colors.accent} />
+            <Text style={styles.aiTitle}>Analisis AI (Pendukung)</Text>
+          </View>
           {request.aiConfidence !== null ? (
             <View style={styles.aiConfidenceBadge}>
               <Text style={styles.aiConfidenceText}>
@@ -194,7 +197,7 @@ const styles = StyleSheet.create({
   courseTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   className: {
     fontSize: 12,
@@ -222,7 +225,7 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     marginBottom: 4,
@@ -258,36 +261,43 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   aiContainer: {
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.accentSoft,
     borderRadius: radius.lg,
     padding: spacing.md,
     marginTop: spacing.md,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: '#BFDBFE',
   },
   aiHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  aiTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   aiTitle: {
     fontSize: 12,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.accentDark,
   },
   aiConfidenceBadge: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radius.pill,
-    backgroundColor: colors.sand,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
   aiConfidenceText: {
     fontSize: 10,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.accentDark,
   },
   aiCategory: {
     fontSize: 13,
@@ -296,11 +306,11 @@ const styles = StyleSheet.create({
   },
   bold: {
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   aiUnavailable: {
     fontSize: 11,
-    color: colors.butterCreamDark,
+    color: colors.warningDark,
     marginTop: 4,
   },
   aiDisclaimer: {
@@ -324,7 +334,7 @@ const styles = StyleSheet.create({
   reviewTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     marginBottom: 4,
   },
   reviewText: {
@@ -343,7 +353,7 @@ const styles = StyleSheet.create({
   reviewNotesLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   reviewNotes: {
     fontSize: 12,

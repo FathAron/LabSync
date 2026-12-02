@@ -408,9 +408,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.butterCreamSoft,
+    backgroundColor: colors.tealSoft,
     borderWidth: 1,
-    borderColor: colors.butterCream,
+    borderColor: colors.teal,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.md,
@@ -418,7 +418,7 @@ const styles = StyleSheet.create({
   syncButtonText: {
     fontSize: 12,
     fontWeight: '800',
-    color: colors.butterCreamDark,
+    color: colors.tealDark,
   },
   paidDateText: {
     fontSize: 11,

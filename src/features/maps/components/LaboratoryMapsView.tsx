@@ -29,7 +29,6 @@ import { useApp } from '../../../context/AppContext';
 import { useLaboratories } from '../../../hooks/useLaboratories';
 import { db, isFirebaseConfigured } from '../../../services/firebaseConfig';
 import {
-  calculateDistanceMeters,
   watchUserLocation,
   type Coordinates,
 } from '../../../services/locationService';
@@ -39,24 +38,31 @@ import {
   openDeviceSettings,
 } from '../../../services/permissionService';
 import { normalizePracticumSnapshot } from '../../../services/practicumService';
-import { formatDisplayClass } from '../../../utils/classUtils';
 import {
   CONTENT_MAX_WIDTH,
   colors,
   radius,
+  shadows,
   spacing,
-  theme,
 } from '../../../styles/theme';
+import type { Laboratory, Session } from '../../../types/models';
+import { formatDisplayClass } from '../../../utils/classUtils';
 import {
   STATUS_META,
   formatDateID,
   formatTimeRange,
 } from '../../student/studentUtils';
-import type { Laboratory, Session } from '../../../types/models';
+import { formatDistanceMeters } from '../labActivityUtils';
 import {
-  formatDistanceMeters,
-  getLaboratoryActivitySummary,
-} from '../labActivityUtils';
+  buildLaboratoryListItems,
+  computeMapBounds,
+  filterLaboratoryItems,
+  formatLabCoordinates,
+  hasValidLabCoordinates,
+  offsetOverlappingMarkerPoints,
+  resolveSelectedLaboratoryId,
+  type MapFilterMode,
+} from '../mapFilterUtils';
 import { buildOsmMapHtml } from '../osmMapHtml';
 
 type WebViewComponent = React.ComponentType<
@@ -87,25 +93,29 @@ type Props = {
 };
 
 const DEFAULT_COORDS = {
-  latitude: -6.973007,
-  longitude: 107.630432,
+  latitude: -7.0504,
+  longitude: 110.4404,
 };
-
-type LabFilterMode = 'all' | 'active' | 'available';
 
 const LaboratoryMapsView = ({ active = true }: Props) => {
   const { currentUser, reportError } = useApp();
   const { laboratories, loading: labsLoading } = useLaboratories();
 
   const webViewRef = useRef<WebViewType | null>(null);
+  const webIframeRef = useRef<{ contentWindow?: { postMessage?: (data: string, target: string) => void } | null } | null>(null);
+  const pageScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const cardOffsetsRef = useRef<Record<string, number>>({});
+  const listSectionOffsetRef = useRef(0);
+  const detailSectionOffsetRef = useRef(0);
+  const lastFittedSignatureRef = useRef('');
 
   const [mapReady, setMapReady] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [sessionsLoading, setSessionsLoading] = useState(true);
 
-  const [selectedLabId, setSelectedLabId] = useState<string | null>(null);
+  const [selectedLabId, setSelectedLabId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<LabFilterMode>('all');
+  const [filterMode, setFilterMode] = useState<MapFilterMode>('all');
 
   const [userCoords, setUserCoords] = useState<Coordinates | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -129,10 +139,8 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
           normalizePracticumSnapshot.normalizeSession(item.data(), item.id)
         );
         setSessions(items);
-        setSessionsLoading(false);
       },
       (error) => {
-        setSessionsLoading(false);
         reportError(
           'firestore',
           error.message || 'Gagal memuat jadwal aktivitas laboratorium.'
@@ -205,69 +213,96 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
   }, [active, retryToken]);
 
   // ==========================================
-  // FILTERED LABORATORIES
+  // LABORATORY LIST, SEARCH, FILTER & BOUNDS
   // ==========================================
 
-  const filteredLaboratories = useMemo(() => {
-    let list = laboratories;
+  const allLabItems = useMemo(
+    () => buildLaboratoryListItems(laboratories, sessions, userCoords),
+    [laboratories, sessions, userCoords]
+  );
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(
-        (lab) =>
-          lab.name.toLowerCase().includes(q) ||
-          (lab.description && lab.description.toLowerCase().includes(q))
-      );
+  const counts = useMemo(() => {
+    let activeCount = 0;
+    let availableCount = 0;
+    let noCoordsCount = 0;
+
+    for (const item of allLabItems) {
+      if (item.summary.ongoingSession) {
+        activeCount += 1;
+      } else {
+        availableCount += 1;
+      }
+      if (!item.hasValidCoordinates) {
+        noCoordsCount += 1;
+      }
     }
 
-    if (filterMode === 'active') {
-      list = list.filter((lab) => {
-        const summary = getLaboratoryActivitySummary(lab, sessions);
-        return summary.ongoingSession !== null;
-      });
-    } else if (filterMode === 'available') {
-      list = list.filter((lab) => {
-        const summary = getLaboratoryActivitySummary(lab, sessions);
-        return summary.ongoingSession === null;
-      });
-    }
+    return {
+      total: allLabItems.length,
+      activeCount,
+      availableCount,
+      noCoordsCount,
+    };
+  }, [allLabItems]);
 
-    return list;
-  }, [laboratories, searchQuery, filterMode, sessions]);
+  const filteredItems = useMemo(
+    () =>
+      filterLaboratoryItems(allLabItems, {
+        searchQuery,
+        filterMode,
+      }),
+    [allLabItems, searchQuery, filterMode]
+  );
 
-  // Selected Laboratory
-  const selectedLab: Laboratory | null = useMemo(() => {
-    if (laboratories.length === 0) return null;
+  const effectiveSelectedId = useMemo(
+    () => resolveSelectedLaboratoryId(filteredItems, selectedLabId, laboratories[0]?.id),
+    [filteredItems, selectedLabId, laboratories]
+  );
 
-    return (
-      laboratories.find((lab) => lab.id === selectedLabId) ??
-      filteredLaboratories[0] ??
-      laboratories[0]
-    );
-  }, [laboratories, selectedLabId, filteredLaboratories]);
+  const selectedItem = useMemo(
+    () =>
+      filteredItems.find((item) => item.laboratory.id === effectiveSelectedId) ??
+      filteredItems[0] ??
+      allLabItems.find((item) => item.laboratory.id === selectedLabId) ??
+      allLabItems[0] ??
+      null,
+    [filteredItems, effectiveSelectedId, allLabItems, selectedLabId]
+  );
 
-  const activitySummary = useMemo(() => {
-    if (!selectedLab) return null;
-    return getLaboratoryActivitySummary(selectedLab, sessions);
-  }, [selectedLab, sessions]);
+  const selectedLab = selectedItem?.laboratory ?? null;
+  const activitySummary = selectedItem?.summary ?? null;
+  const distanceToSelectedLab = selectedItem?.distanceMeters ?? null;
 
-  const distanceToSelectedLab = useMemo(() => {
-    if (!selectedLab || !userCoords) return null;
+  const positionedMarkers = useMemo(() => {
+    const visibleLabs = filteredItems.map((item) => item.laboratory);
+    const positioned = offsetOverlappingMarkerPoints(visibleLabs);
+    const itemById = new Map(filteredItems.map((item) => [item.laboratory.id, item]));
 
-    return calculateDistanceMeters(userCoords, {
-      latitude: selectedLab.latitude,
-      longitude: selectedLab.longitude,
+    return positioned.map((point) => {
+      const matched = itemById.get(point.id);
+      return {
+        id: point.id,
+        name: matched?.laboratory.name ?? 'Lab',
+        latitude: point.originalLatitude,
+        longitude: point.originalLongitude,
+        displayLatitude: point.latitude,
+        displayLongitude: point.longitude,
+        originalLatitude: point.originalLatitude,
+        originalLongitude: point.originalLongitude,
+        radiusMeters: matched?.laboratory.radiusMeters ?? 50,
+        hasOngoing: Boolean(matched?.summary.ongoingSession),
+      };
     });
-  }, [selectedLab, userCoords]);
+  }, [filteredItems]);
+
+  const visibleSignature = useMemo(
+    () => positionedMarkers.map((m) => m.id).join('|'),
+    [positionedMarkers]
+  );
 
   const initialCenter = useMemo(() => {
-    if (laboratories.length > 0) {
-      return {
-        latitude: laboratories[0].latitude,
-        longitude: laboratories[0].longitude,
-      };
-    }
-    return DEFAULT_COORDS;
+    const bounds = computeMapBounds(laboratories);
+    return bounds?.center ?? DEFAULT_COORDS;
   }, [laboratories]);
 
   const mapHtml = useMemo(
@@ -275,35 +310,116 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     [initialCenter.latitude, initialCenter.longitude]
   );
 
-  // Sync state to Leaflet map in WebView
+  // ==========================================
+  // BRIDGE COMMANDS (WEBVIEW + WEB IFRAME)
+  // ==========================================
+
+  const dispatchMapState = useCallback(
+    (forceFitBounds: boolean) => {
+      if (!mapReady) return;
+
+      const shouldFitBounds =
+        forceFitBounds || lastFittedSignatureRef.current !== visibleSignature;
+
+      if (shouldFitBounds) {
+        lastFittedSignatureRef.current = visibleSignature;
+      }
+
+      const payload = {
+        laboratories: positionedMarkers,
+        selectedLabId: selectedLab?.id ?? null,
+        userCoords,
+        shouldFitBounds,
+      };
+
+      if (Platform.OS === 'web') {
+        webIframeRef.current?.contentWindow?.postMessage?.(
+          JSON.stringify({ type: 'UPDATE_MAP_STATE', payload }),
+          '*'
+        );
+        return;
+      }
+
+      if (webViewRef.current) {
+        const stateJson = JSON.stringify(payload);
+        webViewRef.current.injectJavaScript(
+          `window.updateMapState && window.updateMapState(${stateJson}); true;`
+        );
+      }
+    },
+    [mapReady, positionedMarkers, selectedLab?.id, userCoords, visibleSignature]
+  );
+
   useEffect(() => {
-    if (!mapReady || !webViewRef.current) return;
-
-    const stateJson = JSON.stringify({
-      laboratories,
-      selectedLabId: selectedLab?.id ?? null,
-      userCoords,
-    });
-
-    webViewRef.current.injectJavaScript(
-      `window.updateMapState && window.updateMapState(${stateJson}); true;`
-    );
-  }, [mapReady, laboratories, selectedLab?.id, userCoords]);
+    dispatchMapState(false);
+  }, [dispatchMapState]);
 
   const focusPoint = useCallback(
     (latitude: number, longitude: number) => {
-      if (!mapReady || !webViewRef.current) return;
+      if (!mapReady) return;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
-      webViewRef.current.injectJavaScript(
-        `window.focusMapPoint && window.focusMapPoint(${latitude}, ${longitude}, 17); true;`
-      );
+      if (Platform.OS === 'web') {
+        webIframeRef.current?.contentWindow?.postMessage?.(
+          JSON.stringify({ type: 'FOCUS_POINT', latitude, longitude, zoom: 17 }),
+          '*'
+        );
+        return;
+      }
+
+      if (webViewRef.current) {
+        webViewRef.current.injectJavaScript(
+          `window.focusMapPoint && window.focusMapPoint(${latitude}, ${longitude}, 17); true;`
+        );
+      }
     },
     [mapReady]
   );
 
-  const handleSelectLab = (lab: Laboratory) => {
+  const handleFitAllLabs = useCallback(() => {
+    if (!mapReady) return;
+
+    if (Platform.OS === 'web') {
+      webIframeRef.current?.contentWindow?.postMessage?.(
+        JSON.stringify({ type: 'FIT_ALL_LABS' }),
+        '*'
+      );
+      return;
+    }
+
+    webViewRef.current?.injectJavaScript(
+      `window.fitAllLabs && window.fitAllLabs(); true;`
+    );
+  }, [mapReady]);
+
+  const scrollToLabCard = useCallback((labId: string) => {
+    const relativeY = cardOffsetsRef.current[labId];
+    if (typeof relativeY === 'number' && pageScrollRef.current) {
+      pageScrollRef.current.scrollTo({
+        y: Math.max(0, listSectionOffsetRef.current + relativeY - 12),
+        animated: true,
+      });
+    }
+  }, []);
+
+  const handleSelectLab = (lab: Laboratory, focusMap: boolean = true) => {
     setSelectedLabId(lab.id);
-    focusPoint(lab.latitude, lab.longitude);
+    if (focusMap && hasValidLabCoordinates(lab)) {
+      const marker = positionedMarkers.find((m) => m.id === lab.id);
+      focusPoint(
+        marker?.displayLatitude ?? lab.latitude,
+        marker?.displayLongitude ?? lab.longitude
+      );
+    }
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setFilterMode('all');
+    lastFittedSignatureRef.current = '';
+    setTimeout(() => {
+      handleFitAllLabs();
+    }, 80);
   };
 
   const handleFocusUser = () => {
@@ -314,27 +430,54 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     focusPoint(userCoords.latitude, userCoords.longitude);
   };
 
-  const handleWebViewMessage = (event: WebViewMessageEvent) => {
-    try {
-      const payload = JSON.parse(event.nativeEvent.data) as {
-        type?: string;
-        labId?: string;
-      };
-
-      if (payload.type === 'SELECT_LAB' && typeof payload.labId === 'string') {
-        setSelectedLabId(payload.labId);
-      }
-    } catch {
-      // Ignore
+  const handleJumpToDetail = () => {
+    if (pageScrollRef.current && detailSectionOffsetRef.current > 0) {
+      pageScrollRef.current.scrollTo({
+        y: Math.max(0, detailSectionOffsetRef.current - 12),
+        animated: true,
+      });
     }
   };
 
-  const activeLabsCount = useMemo(() => {
-    return laboratories.filter((lab) => {
-      const summary = getLaboratoryActivitySummary(lab, sessions);
-      return summary.ongoingSession !== null;
-    }).length;
-  }, [laboratories, sessions]);
+  const processBridgeMessage = useCallback(
+    (rawData: unknown) => {
+      try {
+        const payload = (
+          typeof rawData === 'string' ? JSON.parse(rawData) : rawData
+        ) as { type?: string; labId?: string };
+
+        if (payload?.type === 'MAP_READY') {
+          setMapReady(true);
+          return;
+        }
+
+        if (payload?.type === 'SELECT_LAB' && typeof payload.labId === 'string') {
+          setSelectedLabId(payload.labId);
+          scrollToLabCard(payload.labId);
+        }
+      } catch {
+        // Ignore malformed bridge events
+      }
+    },
+    [scrollToLabCard]
+  );
+
+  const handleWebViewMessage = (event: WebViewMessageEvent) => {
+    processBridgeMessage(event.nativeEvent.data);
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const onWindowMessage = (event: MessageEvent) => {
+      processBridgeMessage(event.data);
+    };
+
+    window.addEventListener('message', onWindowMessage);
+    return () => window.removeEventListener('message', onWindowMessage);
+  }, [processBridgeMessage]);
 
   // ==========================================
   // LOADING / EMPTY STATES
@@ -343,7 +486,7 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
   if (labsLoading && laboratories.length === 0) {
     return (
       <View style={styles.loadingRoot}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.teal} />
         <Text style={styles.loadingText}>
           Memuat peta dan data laboratorium...
         </Text>
@@ -387,12 +530,8 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
         <View style={styles.activityHeader}>
           <Text style={styles.activityLabel}>{title}</Text>
 
-          <View
-            style={[styles.statusBadge, { backgroundColor: meta.bg }]}
-          >
-            <View
-              style={[styles.statusDot, { backgroundColor: meta.dot }]}
-            />
+          <View style={[styles.statusBadge, { backgroundColor: meta.bg }]}>
+            <View style={[styles.statusDot, { backgroundColor: meta.dot }]} />
             <Text style={[styles.statusText, { color: meta.fg }]}>
               {meta.label}
             </Text>
@@ -410,31 +549,98 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     );
   };
 
+  const hasActiveFilter = Boolean(searchQuery.trim()) || filterMode !== 'all';
+  const filterOptions: {
+    key: MapFilterMode;
+    label: string;
+    count: number;
+  }[] = [
+    { key: 'all', label: 'Semua Lab', count: counts.total },
+    { key: 'active', label: 'Ada Sesi', count: counts.activeCount },
+    { key: 'available', label: 'Tersedia', count: counts.availableCount },
+    ...(counts.noCoordsCount > 0
+      ? [
+          {
+            key: 'no_coords' as const,
+            label: 'Tanpa GPS',
+            count: counts.noCoordsCount,
+          },
+        ]
+      : []),
+  ];
+
+  const getStatusPillInfo = (statusTag: 'ongoing' | 'upcoming' | 'idle') => {
+    if (statusTag === 'ongoing') {
+      return {
+        label: 'Sedang Berlangsung',
+        bg: colors.successSoft,
+        fg: colors.successDark,
+        dot: colors.success,
+      };
+    }
+    if (statusTag === 'upcoming') {
+      return {
+        label: 'Terjadwal',
+        bg: colors.warningSoft,
+        fg: colors.warningDark,
+        dot: colors.warning,
+      };
+    }
+    return {
+      label: 'Tersedia',
+      bg: colors.tealSoft,
+      fg: colors.tealDark,
+      dot: colors.teal,
+    };
+  };
+
   return (
     <View style={styles.root}>
       <View style={styles.container}>
-        {/* Top Header Information Bar */}
+        {/* Top Header Bar */}
         <View style={styles.topInfoBar}>
-          <View>
-            <Text style={styles.topInfoTitle}>Peta Interaktif Lab</Text>
-            <Text style={styles.topInfoSubtitle}>
-              {laboratories.length} Ruang Lab Terdaftar • {activeLabsCount} Aktif
-            </Text>
+          <View style={styles.topTitleWrap}>
+            <View style={styles.topBadgeIcon}>
+              <Ionicons name="map" size={18} color={colors.teal} />
+            </View>
+            <View>
+              <Text style={styles.topInfoTitle}>Peta Laboratorium</Text>
+              <Text style={styles.topInfoSubtitle}>
+                {counts.total} Lab • {counts.activeCount} Sesi Berlangsung
+              </Text>
+            </View>
           </View>
 
           <View style={styles.liveIndicator}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveText}>GPS Aktif</Text>
+            <View
+              style={[
+                styles.liveDot,
+                {
+                  backgroundColor: userCoords
+                    ? colors.success
+                    : locationLoading
+                    ? colors.warning
+                    : colors.neutral,
+                },
+              ]}
+            />
+            <Text style={styles.liveText}>
+              {userCoords
+                ? 'GPS Aktif'
+                : Platform.OS === 'web'
+                ? 'Mode Peta'
+                : 'GPS Stand-by'}
+            </Text>
           </View>
         </View>
 
-        {/* Location Error Warning Banner */}
+        {/* Location Warning Banner */}
         {locationError ? (
           <View style={styles.warningBanner}>
             <Ionicons
               name="warning-outline"
               size={16}
-              color={colors.butterCreamDark}
+              color={colors.warningDark}
             />
             <Text style={styles.warningText} numberOfLines={2}>
               {locationError}
@@ -463,117 +669,171 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
           </View>
         ) : null}
 
-        {/* Search Bar & Quick Filters */}
-        <View style={styles.searchRow}>
+        {/* Search Input + Filter Chips */}
+        <View style={styles.searchSection}>
           <View style={styles.searchInputWrap}>
             <Ionicons name="search-outline" size={17} color={colors.textMuted} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Cari ruang lab atau gedung..."
+              placeholder="Cari nama lab, mata kuliah, atau gedung..."
               placeholderTextColor={colors.textMuted}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              returnKeyType="search"
             />
             {searchQuery ? (
               <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                <Ionicons
+                  name="close-circle"
+                  size={17}
+                  color={colors.textMuted}
+                />
               </Pressable>
             ) : null}
           </View>
-        </View>
 
-        {/* Quick Filter Mode Chips */}
-        <View style={styles.filterModesRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setFilterMode('all')}
-            style={[styles.filterModeChip, filterMode === 'all' && styles.filterModeChipActive]}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterChipsContent}
           >
-            <Text style={[styles.filterModeText, filterMode === 'all' && styles.filterModeTextActive]}>
-              Semua ({laboratories.length})
-            </Text>
-          </Pressable>
+            {filterOptions.map((option) => {
+              const isActive = filterMode === option.key;
+              return (
+                <Pressable
+                  key={option.key}
+                  accessibilityRole="button"
+                  onPress={() => setFilterMode(option.key)}
+                  style={[
+                    styles.filterChip,
+                    isActive ? styles.filterChipActive : null,
+                    option.key === 'no_coords' && !isActive
+                      ? styles.filterChipWarn
+                      : null,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isActive ? styles.filterChipTextActive : null,
+                      option.key === 'no_coords' && !isActive
+                        ? styles.filterChipTextWarn
+                        : null,
+                    ]}
+                  >
+                    {option.label} ({option.count})
+                  </Text>
+                </Pressable>
+              );
+            })}
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setFilterMode('active')}
-            style={[styles.filterModeChip, filterMode === 'active' && styles.filterModeChipActive]}
-          >
-            <Text style={[styles.filterModeText, filterMode === 'active' && styles.filterModeTextActive]}>
-              Ada Sesi ({activeLabsCount})
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setFilterMode('available')}
-            style={[styles.filterModeChip, filterMode === 'available' && styles.filterModeChipActive]}
-          >
-            <Text style={[styles.filterModeText, filterMode === 'available' && styles.filterModeTextActive]}>
-              Lab Kosong
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Lab Chips Horizontal List */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsRow}
-          style={styles.chipsScroll}
-        >
-          {filteredLaboratories.map((lab) => {
-            const isSelected = selectedLab?.id === lab.id;
-
-            return (
+            {hasActiveFilter ? (
               <Pressable
-                key={lab.id}
                 accessibilityRole="button"
-                onPress={() => handleSelectLab(lab)}
-                style={[styles.chip, isSelected && styles.chipActive]}
+                onPress={handleResetFilters}
+                style={styles.resetPillBtn}
               >
                 <Ionicons
-                  name="location-outline"
-                  size={14}
-                  color={isSelected ? colors.sand : colors.mocha}
+                  name="refresh-outline"
+                  size={13}
+                  color={colors.accentDark}
                 />
-                <Text
-                  style={[styles.chipText, isSelected && styles.chipTextActive]}
-                >
-                  {lab.name}
-                </Text>
+                <Text style={styles.resetPillText}>Reset</Text>
               </Pressable>
-            );
-          })}
-        </ScrollView>
+            ) : null}
+          </ScrollView>
+        </View>
 
-        {/* Interactive Map View */}
-        <View style={styles.mapCard}>
-          {!NativeWebView ? (
-            <View style={styles.webFallback}>
-              <Ionicons name="map-outline" size={36} color={colors.mocha} />
-              <Text style={styles.webFallbackTitle}>
-                {Platform.OS === 'web'
-                  ? 'Peta Interaktif Terbuka di Android / iOS'
-                  : 'Modul WebView Belum Tersedia'}
-              </Text>
-              <Text style={styles.webFallbackDesc}>
-                Pilih laboratorium pada daftar untuk melihat detail koordinat,
-                radius, dan aktivitas praktikum di bawah.
-              </Text>
-            </View>
-          ) : (
-            <>
+        {/* Scrollable Body: Interactive Map -> Selected Strip -> All Labs List -> Selected Detail */}
+        <ScrollView
+          ref={pageScrollRef}
+          style={styles.pageScroll}
+          contentContainerStyle={styles.pageScrollContent}
+          showsVerticalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* 1. Interactive Map Container */}
+          <View
+            style={[
+              styles.mapCard,
+              mapExpanded ? styles.mapCardExpanded : null,
+            ]}
+          >
+            {Platform.OS === 'web' ? (
+              React.createElement('iframe', {
+                ref: webIframeRef,
+                title: 'Peta Interaktif Laboratorium LabSync',
+                srcDoc: mapHtml,
+                onLoad: () => setMapReady(true),
+                style: {
+                  width: '100%',
+                  height: '100%',
+                  border: 'none',
+                  display: 'block',
+                },
+              })
+            ) : NativeWebView ? (
               <NativeWebView
                 ref={webViewRef}
                 originWhitelist={['*']}
                 source={{ html: mapHtml }}
-                style={styles.map}
+                style={styles.webview}
                 javaScriptEnabled
                 domStorageEnabled
-                onLoadEnd={() => setMapReady(true)}
                 onMessage={handleWebViewMessage}
+                onLoadEnd={() => {
+                  setMapReady(true);
+                }}
               />
+            ) : (
+              <View style={styles.fallbackMap}>
+                <Ionicons
+                  name="map-outline"
+                  size={28}
+                  color={colors.textMuted}
+                />
+                <Text style={styles.fallbackText}>
+                  Komponen peta belum tersedia di perangkat ini. Anda tetap dapat
+                  memilih laboratorium dari daftar di bawah.
+                </Text>
+              </View>
+            )}
+
+            {/* Top-left Map Telemetry Pill */}
+            <View style={styles.mapCountPill}>
+              <View style={styles.mapCountDot} />
+              <Text style={styles.mapCountText}>
+                {positionedMarkers.length} Pin di Peta
+              </Text>
+            </View>
+
+            {/* Top-right Map Size Toggle */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                mapExpanded ? 'Perkecil tampilan peta' : 'Perbesar tampilan peta'
+              }
+              onPress={() => setMapExpanded((prev) => !prev)}
+              style={styles.mapExpandFab}
+            >
+              <Ionicons
+                name={mapExpanded ? 'contract-outline' : 'expand-outline'}
+                size={17}
+                color={colors.primary}
+              />
+            </Pressable>
+
+            {/* Bottom-right Map Controls: Fit All & My Location */}
+            <View style={styles.mapBottomFabs}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tampilkan semua laboratorium di peta"
+                onPress={handleFitAllLabs}
+                style={styles.mapFabBtn}
+              >
+                <Ionicons name="scan-outline" size={17} color={colors.accent} />
+                <Text style={styles.mapFabLabel}>Semua Pin</Text>
+              </Pressable>
 
               <Pressable
                 accessibilityRole="button"
@@ -582,93 +842,361 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
                 style={styles.myLocationFab}
               >
                 {locationLoading ? (
-                  <ActivityIndicator size="small" color={colors.mocha} />
+                  <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
-                  <Ionicons name="locate" size={20} color={colors.mocha} />
+                  <Ionicons
+                    name="locate"
+                    size={19}
+                    color={userCoords ? colors.tealDark : colors.textMuted}
+                  />
                 )}
               </Pressable>
-            </>
-          )}
-        </View>
+            </View>
+          </View>
 
-        {/* Selected Laboratory Detail & Activity Bottom Sheet */}
-        {activitySummary ? (
-          <ScrollView
-            style={styles.detailScroll}
-            contentContainerStyle={styles.detailContent}
-            showsVerticalScrollIndicator={false}
+          {/* 2. Legend + Active Quick Strip */}
+          <View style={styles.legendRow}>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: colors.accent }]} />
+              <Text style={styles.legendText}>Dipilih</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
+              <Text style={styles.legendText}>Ada Sesi</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: colors.teal }]} />
+              <Text style={styles.legendText}>Tersedia</Text>
+            </View>
+            {selectedLab ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleJumpToDetail}
+                style={styles.jumpDetailPill}
+              >
+                <Text style={styles.jumpDetailText}>
+                  Detail: {selectedLab.name}
+                </Text>
+                <Ionicons
+                  name="arrow-down"
+                  size={12}
+                  color={colors.accentDark}
+                />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {/* 3. Interactive Bottom Laboratory List (Clickable & Scrollable) */}
+          <View
+            style={styles.listSection}
+            onLayout={(e) => {
+              listSectionOffsetRef.current = e.nativeEvent.layout.y;
+            }}
           >
-            <View style={styles.detailCard}>
-              <View style={styles.detailHeader}>
-                <View style={styles.detailTitleWrap}>
-                  <Text style={styles.detailTitle}>
-                    {activitySummary.laboratory.name}
+            <View style={styles.sectionHeaderRow}>
+              <View>
+                <Text style={styles.sectionTitle}>
+                  Daftar Laboratorium ({filteredItems.length})
+                </Text>
+                <Text style={styles.sectionHint}>
+                  Ketuk salah satu ruang lab untuk memfokuskan peta & jadwalnya
+                </Text>
+              </View>
+            </View>
+
+            {filteredItems.length === 0 ? (
+              <View style={styles.emptyFilteredCard}>
+                <Ionicons
+                  name="search-outline"
+                  size={28}
+                  color={colors.textMuted}
+                />
+                <Text style={styles.emptyFilteredTitle}>
+                  Tidak ada laboratorium yang cocok
+                </Text>
+                <Text style={styles.emptyFilteredMsg}>
+                  Coba ubah kata kunci pencarian atau reset filter untuk melihat
+                  seluruh {counts.total} laboratorium.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={handleResetFilters}
+                  style={styles.resetCtaBtn}
+                >
+                  <Ionicons name="refresh" size={15} color={colors.textInverse} />
+                  <Text style={styles.resetCtaText}>Reset Pencarian & Filter</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.labCardsColumn}>
+                {filteredItems.map((item) => {
+                  const { laboratory, hasValidCoordinates, distanceMeters, statusTag, summary } =
+                    item;
+                  const isSelected = selectedLab?.id === laboratory.id;
+                  const pill = getStatusPillInfo(statusTag);
+                  const activeCourse =
+                    summary.ongoingSession?.courseName ??
+                    summary.nextSession?.courseName ??
+                    laboratory.courseName;
+                  const courseLine = laboratory.courseCode
+                    ? `${laboratory.courseCode}${activeCourse ? ` • ${activeCourse}` : ''}`
+                    : activeCourse || 'Laboratorium Praktikum';
+
+                  return (
+                    <Pressable
+                      key={laboratory.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      onLayout={(e) => {
+                        cardOffsetsRef.current[laboratory.id] =
+                          e.nativeEvent.layout.y;
+                      }}
+                      onPress={() => handleSelectLab(laboratory, true)}
+                      style={({ pressed }) => [
+                        styles.labListCard,
+                        isSelected ? styles.labListCardSelected : null,
+                        pressed ? styles.labListCardPressed : null,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.labCardAccentBar,
+                          {
+                            backgroundColor: isSelected
+                              ? colors.accent
+                              : statusTag === 'ongoing'
+                              ? colors.success
+                              : colors.teal,
+                          },
+                        ]}
+                      />
+
+                      <View style={styles.labListCardBody}>
+                        <View style={styles.labListTopRow}>
+                          <View style={styles.labNameRow}>
+                            <Text style={styles.labCardTitle} numberOfLines={1}>
+                              {laboratory.name}
+                            </Text>
+                            {isSelected ? (
+                              <View style={styles.selectedTag}>
+                                <Text style={styles.selectedTagText}>Dipilih</Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          <View
+                            style={[
+                              styles.miniStatusPill,
+                              { backgroundColor: pill.bg },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.miniStatusDot,
+                                { backgroundColor: pill.dot },
+                              ]}
+                            />
+                            <Text
+                              style={[styles.miniStatusText, { color: pill.fg }]}
+                            >
+                              {pill.label}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <Text style={styles.labCourseSubtitle} numberOfLines={1}>
+                          {courseLine}
+                        </Text>
+
+                        <View style={styles.labMetaFooter}>
+                          <View style={styles.labMetaItem}>
+                            <Ionicons
+                              name="location-outline"
+                              size={13}
+                              color={colors.tealDark}
+                            />
+                            <Text style={styles.labMetaText} numberOfLines={1}>
+                              {laboratory.locationName ||
+                                laboratory.description ||
+                                'Lokasi belum diisi'}
+                            </Text>
+                          </View>
+
+                          <View style={styles.labChipsRight}>
+                            {hasValidCoordinates ? (
+                              <View style={styles.distancePill}>
+                                <Ionicons
+                                  name="navigate-outline"
+                                  size={11}
+                                  color={colors.accentDark}
+                                />
+                                <Text style={styles.distancePillText}>
+                                  {distanceMeters !== null
+                                    ? formatDistanceMeters(distanceMeters)
+                                    : `${laboratory.radiusMeters} m`}
+                                </Text>
+                              </View>
+                            ) : (
+                              <View style={styles.missingGpsBadge}>
+                                <Ionicons
+                                  name="alert-circle-outline"
+                                  size={11}
+                                  color={colors.warningDark}
+                                />
+                                <Text style={styles.missingGpsText}>
+                                  Tanpa GPS
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
+          {/* 4. Selected Laboratory Rich Detail Panel */}
+          {selectedLab ? (
+            <View
+              style={styles.detailCard}
+              onLayout={(e) => {
+                detailSectionOffsetRef.current = e.nativeEvent.layout.y;
+              }}
+            >
+              <View style={styles.detailHeaderRow}>
+                <View style={styles.detailTitleBlock}>
+                  <Text style={styles.detailEyebrow}>DETAIL LABORATORIUM</Text>
+                  <Text style={styles.detailTitle}>{selectedLab.name}</Text>
+                  <Text style={styles.detailDesc}>
+                    {selectedLab.courseCode
+                      ? `${selectedLab.courseCode}${
+                          selectedLab.courseName
+                            ? ` • ${selectedLab.courseName}`
+                            : ''
+                        }`
+                      : selectedLab.courseName ||
+                        selectedLab.description ||
+                        'Ruang praktikum standar geofencing LabSync'}
                   </Text>
-                  {activitySummary.laboratory.description ? (
-                    <Text style={styles.detailDesc}>
-                      {activitySummary.laboratory.description}
-                    </Text>
+                  {selectedLab.locationName ? (
+                    <View style={styles.locationInlineRow}>
+                      <Ionicons
+                        name="business-outline"
+                        size={14}
+                        color={colors.tealDark}
+                      />
+                      <Text style={styles.locationInlineText}>
+                        {selectedLab.locationName}
+                      </Text>
+                    </View>
                   ) : null}
                 </View>
 
-                <View style={styles.radiusPill}>
-                  <Ionicons
-                    name="radio-outline"
-                    size={12}
-                    color={colors.sageDark}
-                  />
-                  <Text style={styles.radiusPillText}>
-                    Radius {activitySummary.laboratory.radiusMeters} m
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.coordsRow}>
-                <Text style={styles.coordsText}>
-                  {activitySummary.laboratory.latitude.toFixed(5)},{' '}
-                  {activitySummary.laboratory.longitude.toFixed(5)}
-                </Text>
-
-                {distanceToSelectedLab !== null ? (
-                  <Text style={styles.distanceText}>
-                    Jarak Anda: {formatDistanceMeters(distanceToSelectedLab)}
-                  </Text>
+                {hasValidLabCoordinates(selectedLab) ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => handleSelectLab(selectedLab, true)}
+                    style={styles.focusChipBtn}
+                  >
+                    <Ionicons
+                      name="locate-outline"
+                      size={14}
+                      color={colors.accentDark}
+                    />
+                    <Text style={styles.focusChipText}>Fokus Peta</Text>
+                  </Pressable>
                 ) : (
-                  <Text style={styles.distanceMuted}>
-                    Lokasi Anda belum tersedia
-                  </Text>
+                  <View style={styles.noCoordsPill}>
+                    <Ionicons
+                      name="warning-outline"
+                      size={13}
+                      color={colors.warningDark}
+                    />
+                    <Text style={styles.noCoordsPillText}>GPS Kosong</Text>
+                  </View>
                 )}
               </View>
 
-              {sessionsLoading ? (
-                <View style={styles.sessionsLoading}>
-                  <ActivityIndicator size="small" color={colors.primary} />
-                  <Text style={styles.sessionsLoadingText}>
-                    Memuat aktivitas praktikum...
+              {/* Colorful Telemetry Metrics */}
+              <View style={styles.metricsRow}>
+                <View style={[styles.metricBox, { backgroundColor: colors.cyanSoft }]}>
+                  <Text style={[styles.metricValue, { color: colors.cyanDark }]}>
+                    {selectedLab.radiusMeters || 50} m
+                  </Text>
+                  <Text style={styles.metricLabel}>Radius Lab</Text>
+                </View>
+
+                <View style={[styles.metricBox, { backgroundColor: colors.accentSoft }]}>
+                  <Text style={[styles.metricValue, { color: colors.accentDark }]}>
+                    {distanceToSelectedLab !== null
+                      ? formatDistanceMeters(distanceToSelectedLab)
+                      : '-'}
+                  </Text>
+                  <Text style={styles.metricLabel}>Jarak Anda</Text>
+                </View>
+
+                <View style={[styles.metricBox, { backgroundColor: colors.tealSoft }]}>
+                  <Text style={[styles.metricValue, { color: colors.tealDark }]}>
+                    {selectedLab.studentIds?.length ?? 0}
+                  </Text>
+                  <Text style={styles.metricLabel}>Praktikan</Text>
+                </View>
+
+                <View style={[styles.metricBox, { backgroundColor: colors.primarySoft }]}>
+                  <Text style={[styles.metricValue, { color: colors.primary }]}>
+                    {selectedLab.assistantIds?.length ?? 0}
+                  </Text>
+                  <Text style={styles.metricLabel}>Asprak</Text>
+                </View>
+              </View>
+
+              {/* Coordinate & Grace Banner */}
+              <View style={styles.coordBar}>
+                <View style={styles.coordItem}>
+                  <Ionicons
+                    name="compass-outline"
+                    size={14}
+                    color={colors.textSecondary}
+                  />
+                  <Text style={styles.coordText}>
+                    {formatLabCoordinates(selectedLab)}
                   </Text>
                 </View>
-              ) : (
-                <View style={styles.activitiesWrap}>
-                  {renderSessionRow(
-                    'Sedang Berlangsung',
-                    activitySummary.ongoingSession,
-                    'Tidak ada praktikum yang sedang berlangsung di lab ini.'
-                  )}
-
-                  {renderSessionRow(
-                    'Praktikum Berikutnya',
-                    activitySummary.nextSession,
-                    'Belum ada jadwal praktikum berikutnya di laboratorium ini.'
-                  )}
+                <View style={styles.coordItem}>
+                  <Ionicons
+                    name="time-outline"
+                    size={14}
+                    color={colors.textSecondary}
+                  />
+                  <Text style={styles.coordText}>
+                    Grace {selectedLab.gracePeriodMinutes ?? 15} mnt
+                  </Text>
                 </View>
+              </View>
+
+              {renderSessionRow(
+                'SEDANG BERLANGSUNG',
+                activitySummary?.ongoingSession ?? null,
+                'Belum ada sesi praktikum yang sedang dibuka di lab ini.'
+              )}
+
+              {renderSessionRow(
+                'PRAKTIKUM BERIKUTNYA',
+                activitySummary?.nextSession ?? null,
+                'Tidak ada jadwal praktikum berikutnya yang terjadwal.'
               )}
             </View>
-          </ScrollView>
-        ) : null}
+          ) : null}
+        </ScrollView>
       </View>
     </View>
   );
 };
+
+export default LaboratoryMapsView;
 
 const styles = StyleSheet.create({
   root: {
@@ -680,359 +1208,692 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: CONTENT_MAX_WIDTH,
     alignSelf: 'center',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
   },
   loadingRoot: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
+    gap: spacing.md,
     backgroundColor: colors.background,
+    padding: spacing.xl,
   },
   loadingText: {
-    marginTop: spacing.sm,
     fontSize: 13,
-    color: colors.textMuted,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   emptyWrap: {
     flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
+    backgroundColor: colors.background,
   },
   topInfoBar: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.xs + 2,
+    gap: spacing.sm,
+  },
+  topTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  topBadgeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.tealSoft,
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   topInfoTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   topInfoSubtitle: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   liveIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.sageSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.success,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   liveText: {
     fontSize: 11,
     fontWeight: '700',
-    color: colors.successDark,
+    color: colors.textPrimary,
   },
   warningBanner: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.butterCreamSoft,
-    borderWidth: 1,
-    borderColor: colors.butterCream,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.xs + 2,
-    marginBottom: spacing.xs + 2,
   },
   warningText: {
     flex: 1,
-    fontSize: 11,
-    color: colors.butterCreamDark,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.warningDark,
   },
   warningActions: {
     flexDirection: 'row',
-    gap: spacing.xs,
+    gap: 6,
   },
   retryBtn: {
     backgroundColor: colors.surface,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: colors.butterCream,
+    borderColor: '#F59E0B',
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
   retryBtnText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    color: colors.butterCreamDark,
+    color: colors.warningDark,
   },
-  searchRow: {
-    marginBottom: spacing.xs + 2,
+  searchSection: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    gap: spacing.xs,
   },
   searchInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
-    minHeight: 40,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    height: 42,
+    gap: spacing.xs,
   },
   searchInput: {
     flex: 1,
-    marginLeft: spacing.sm,
     fontSize: 13,
-    color: colors.mochaDark,
-    paddingVertical: 8,
+    fontWeight: '500',
+    color: colors.text,
   },
-  filterModesRow: {
-    flexDirection: 'row',
+  filterChipsContent: {
     gap: spacing.xs,
-    marginBottom: spacing.xs + 2,
+    paddingVertical: 2,
+    alignItems: 'center',
   },
-  filterModeChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  filterModeChipActive: {
-    backgroundColor: colors.mocha,
-    borderColor: colors.mocha,
+  filterChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
-  filterModeText: {
-    fontSize: 11,
+  filterChipWarn: {
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FCD34D',
+  },
+  filterChipText: {
+    fontSize: 12,
     fontWeight: '700',
     color: colors.textSecondary,
   },
-  filterModeTextActive: {
-    color: '#FFFFFF',
+  filterChipTextActive: {
+    color: colors.primaryText,
   },
-  chipsScroll: {
-    flexGrow: 0,
-    marginBottom: spacing.xs + 2,
+  filterChipTextWarn: {
+    color: colors.warningDark,
   },
-  chipsRow: {
-    gap: spacing.xs,
-    paddingVertical: 2,
-  },
-  chip: {
+  resetPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.md,
+    gap: 4,
+    paddingHorizontal: 10,
     paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
-  chipActive: {
-    backgroundColor: colors.mocha,
-    borderColor: colors.mochaDark,
-  },
-  chipText: {
+  resetPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.accentDark,
   },
-  chipTextActive: {
-    color: colors.sand,
+  pageScroll: {
+    flex: 1,
+  },
+  pageScrollContent: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: 120,
+    gap: spacing.md,
   },
   mapCard: {
-    height: 240,
-    width: '100%',
-    borderRadius: radius.xl,
+    height: 235,
+    borderRadius: radius.lg,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.sand,
-    marginBottom: spacing.sm,
-    ...theme.shadows.card,
+    backgroundColor: colors.surfaceSubtle,
+    position: 'relative',
+    ...shadows.card,
   },
-  map: {
-    width: '100%',
-    height: '100%',
+  mapCardExpanded: {
+    height: 330,
   },
-  myLocationFab: {
-    position: 'absolute',
-    right: spacing.sm,
-    bottom: spacing.sm,
-    width: 40,
-    height: 40,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...theme.shadows.card,
+  webview: {
+    flex: 1,
+    backgroundColor: 'transparent',
   },
-  webFallback: {
+  fallbackMap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
+    gap: spacing.sm,
   },
-  webFallbackTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.mochaDark,
-    marginTop: spacing.xs,
+  fallbackText: {
+    fontSize: 13,
     textAlign: 'center',
-  },
-  webFallbackDesc: {
-    fontSize: 12,
     color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
-    lineHeight: 18,
-    maxWidth: 320,
+    lineHeight: 19,
   },
-  detailScroll: {
-    flex: 1,
-  },
-  detailContent: {
-    paddingBottom: spacing.xl,
-  },
-  detailCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    padding: spacing.md,
+  mapCountPill: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
     borderColor: colors.border,
-    ...theme.shadows.card,
   },
-  detailHeader: {
+  mapCountDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.teal,
+  },
+  mapCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  mapExpandFab: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapBottomFabs: {
+    position: 'absolute',
+    bottom: spacing.sm,
+    right: spacing.sm,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
-  detailTitleWrap: {
-    flex: 1,
-    marginRight: spacing.sm,
+  mapFabBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 11,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.card,
   },
-  detailTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.mochaDark,
+  mapFabLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
   },
-  detailDesc: {
-    fontSize: 12,
+  myLocationFab: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.card,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: 2,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  legendText: {
+    fontSize: 11,
+    fontWeight: '600',
     color: colors.textSecondary,
-    marginTop: 2,
   },
-  radiusPill: {
+  jumpDetailPill: {
+    marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.sageSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  jumpDetailText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.accentDark,
+  },
+  listSection: {
+    gap: spacing.sm,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  sectionHint: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  emptyFilteredCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.xl,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  emptyFilteredTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  emptyFilteredMsg: {
+    fontSize: 13,
+    textAlign: 'center',
+    color: colors.textSecondary,
+    lineHeight: 19,
+  },
+  resetCtaBtn: {
+    marginTop: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 9,
+  },
+  resetCtaText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textInverse,
+  },
+  labCardsColumn: {
+    gap: spacing.sm,
+  },
+  labListCard: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    minHeight: 74,
+    ...shadows.subtle,
+  },
+  labListCardSelected: {
+    borderColor: colors.accent,
+    borderWidth: 1.5,
+    backgroundColor: colors.accentSoft,
+  },
+  labListCardPressed: {
+    opacity: 0.88,
+  },
+  labCardAccentBar: {
+    width: 5,
+  },
+  labListCardBody: {
+    flex: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    gap: 5,
+  },
+  labListTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  labNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  labCardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  selectedTag: {
+    backgroundColor: colors.accent,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  selectedTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textInverse,
+  },
+  miniStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
-  radiusPillText: {
-    fontSize: 11,
+  miniStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  miniStatusText: {
+    fontSize: 10,
     fontWeight: '700',
-    color: colors.sageDark,
   },
-  coordsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.sm,
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderLight,
-  },
-  coordsText: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  distanceText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.sageDark,
-  },
-  distanceMuted: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  sessionsLoading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
-  },
-  sessionsLoadingText: {
+  labCourseSubtitle: {
     fontSize: 12,
-    color: colors.textMuted,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
-  activitiesWrap: {
-    marginTop: spacing.md,
+  labMetaFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    marginTop: 2,
+  },
+  labMetaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+  },
+  labMetaText: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  labChipsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  distancePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.surfaceSubtle,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  distancePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  missingGpsBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  missingGpsText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.warningDark,
+  },
+  detailCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
     gap: spacing.sm,
+    ...shadows.card,
+  },
+  detailHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  detailTitleBlock: {
+    flex: 1,
+    gap: 3,
+  },
+  detailEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    color: colors.tealDark,
+  },
+  detailTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  detailDesc: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  locationInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 2,
+  },
+  locationInlineText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.tealDark,
+  },
+  focusChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  focusChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accentDark,
+  },
+  noCoordsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  noCoordsPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.warningDark,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  metricBox: {
+    flex: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    alignItems: 'center',
+    gap: 2,
+  },
+  metricValue: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  metricLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  coordBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 8,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radius.sm,
+  },
+  coordItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  coordText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   activityBox: {
     backgroundColor: colors.surfaceSubtle,
     borderRadius: radius.md,
     padding: spacing.md,
+    gap: 4,
     borderWidth: 1,
-    borderColor: colors.borderLight,
+    borderColor: colors.border,
   },
   activityHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 4,
+    gap: spacing.xs,
   },
   activityLabel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    color: colors.mochaDark,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
+    color: colors.primary,
   },
   activityEmpty: {
     fontSize: 12,
-    color: colors.textMuted,
-    fontStyle: 'italic',
-    marginTop: 2,
+    color: colors.textSecondary,
+    lineHeight: 17,
+  },
+  courseTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  sessionMeta: {
+    fontSize: 12,
+    color: colors.textSecondary,
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: radius.pill,
   },
   statusDot: {
     width: 6,
     height: 6,
-    borderRadius: radius.pill,
-    marginRight: 4,
+    borderRadius: 3,
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  courseTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.mochaDark,
-  },
-  sessionMeta: {
     fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 2,
+    fontWeight: '700',
   },
 });
-
-export default LaboratoryMapsView;

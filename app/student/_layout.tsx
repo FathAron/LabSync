@@ -33,7 +33,7 @@ const StudentLayout = () => {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.primary,
+          tabBarActiveTintColor: colors.accent,
           tabBarInactiveTintColor: colors.textMuted,
           tabBarLabelStyle: {
             fontSize: 11,
@@ -74,7 +74,7 @@ const StudentLayout = () => {
               <Ionicons
                 name={focused ? 'home' : 'home-outline'}
                 size={21}
-                color={focused ? colors.primary : colors.textMuted}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -96,7 +96,7 @@ const StudentLayout = () => {
               <Ionicons
                 name={focused ? 'time' : 'time-outline'}
                 size={21}
-                color={focused ? colors.primary : colors.textMuted}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -118,7 +118,7 @@ const StudentLayout = () => {
               <Ionicons
                 name={focused ? 'document-text' : 'document-text-outline'}
                 size={21}
-                color={focused ? colors.primary : colors.textMuted}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}
@@ -133,7 +133,7 @@ const StudentLayout = () => {
               <Ionicons
                 name={focused ? 'map' : 'map-outline'}
                 size={21}
-                color={focused ? colors.primary : colors.textMuted}
+                color={focused ? colors.teal : colors.textMuted}
               />
             ),
           }}
@@ -155,7 +155,7 @@ const StudentLayout = () => {
               <Ionicons
                 name={focused ? 'wallet' : 'wallet-outline'}
                 size={21}
-                color={focused ? colors.primary : colors.textMuted}
+                color={focused ? colors.accent : colors.textMuted}
               />
             ),
           }}

@@ -44,11 +44,16 @@ const AssistantLeaveSection = () => {
 
   const [selectedRequest, setSelectedRequest] =
     useState<LeaveRequest | null>(null);
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
+  >('ALL');
 
-  const sortedRequests = [...leaveRequests].sort(
-    (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
+  const sortedRequests = [...leaveRequests]
+    .filter((req) => statusFilter === 'ALL' || req.status === statusFilter)
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
 
   const handleReview = async (
     decision: 'APPROVED' | 'REJECTED',
@@ -83,6 +88,40 @@ const AssistantLeaveSection = () => {
         <View style={styles.countBadge}>
           <Text style={styles.countText}>{pendingCount} Menunggu</Text>
         </View>
+      </View>
+
+      <View style={styles.filterRow}>
+        {[
+          { key: 'ALL' as const, label: `Semua (${leaveRequests.length})` },
+          { key: 'PENDING' as const, label: `Menunggu (${pendingCount})` },
+          {
+            key: 'APPROVED' as const,
+            label: `Disetujui (${leaveRequests.filter((r) => r.status === 'APPROVED').length})`,
+          },
+          {
+            key: 'REJECTED' as const,
+            label: `Ditolak (${leaveRequests.filter((r) => r.status === 'REJECTED').length})`,
+          },
+        ].map((chip) => {
+          const active = statusFilter === chip.key;
+          return (
+            <Pressable
+              key={chip.key}
+              accessibilityRole="button"
+              onPress={() => setStatusFilter(chip.key)}
+              style={[styles.filterPill, active ? styles.filterPillActive : null]}
+            >
+              <Text
+                style={[
+                  styles.filterPillText,
+                  active ? styles.filterPillTextActive : null,
+                ]}
+              >
+                {chip.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {loading ? (
@@ -223,12 +262,38 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: '#F5DEB3',
+    borderColor: '#FDE68A',
   },
   countText: {
     fontSize: 12,
     fontWeight: '800',
-    color: colors.text,
+    color: colors.warningDark,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: spacing.md,
+  },
+  filterPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filterPillActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  filterPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
   },
   list: {
     paddingBottom: spacing.xxl,
@@ -348,7 +413,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionBtnPending: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
   },
   actionBtnReviewed: {
     backgroundColor: colors.surfaceMuted,

@@ -410,7 +410,7 @@ const styles = StyleSheet.create({
   statusTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.primary,
     textAlign: 'center',
   },
   statusText: {
@@ -451,10 +451,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   primaryButton: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
   },
   syncButton: {
-    backgroundColor: colors.mochaDark,
+    backgroundColor: colors.primary,
   },
   secondaryButton: {
     backgroundColor: colors.surfaceMuted,

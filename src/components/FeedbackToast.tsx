@@ -13,8 +13,8 @@ const getToastMeta = (
   switch (type) {
     case 'success':
       return {
-        bg: colors.sageSoft,
-        border: colors.sage,
+        bg: colors.successSoft,
+        border: colors.success,
         fg: colors.successDark,
         icon: 'checkmark-circle',
       };
@@ -28,17 +28,17 @@ const getToastMeta = (
       };
     case 'warning':
       return {
-        bg: colors.butterCreamSoft,
-        border: colors.butterCream,
-        fg: colors.butterCreamDark,
+        bg: colors.warningSoft,
+        border: colors.warning,
+        fg: colors.warningDark,
         icon: 'warning',
       };
     case 'info':
     default:
       return {
-        bg: colors.primarySoft,
-        border: colors.primary,
-        fg: colors.primaryDark,
+        bg: colors.tealSoft,
+        border: colors.teal,
+        fg: colors.tealDark,
         icon: 'information-circle',
       };
   }

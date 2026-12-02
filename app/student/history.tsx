@@ -26,17 +26,51 @@ import { useStudentModule } from '../../src/features/student/useStudentModule';
 const HistoryScreen = () => {
   const { student, historyItems, dataLoading } = useStudentModule();
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'on_time' | 'late' | 'excused'
+  >('all');
+
+  const counts = useMemo(() => {
+    let onTime = 0;
+    let late = 0;
+    let excused = 0;
+
+    for (const item of historyItems) {
+      if (
+        item.record.status === 'EXCUSED' ||
+        item.record.attendanceStatus === 'EXCUSED'
+      ) {
+        excused += 1;
+      } else if (item.record.attendanceStatus === 'LATE') {
+        late += 1;
+      } else {
+        onTime += 1;
+      }
+    }
+
+    return { total: historyItems.length, onTime, late, excused };
+  }, [historyItems]);
 
   const filteredHistory = useMemo(() => {
-    if (!searchQuery.trim()) return historyItems;
-    const q = searchQuery.toLowerCase().trim();
     return historyItems.filter((item) => {
+      const isExcused =
+        item.record.status === 'EXCUSED' ||
+        item.record.attendanceStatus === 'EXCUSED';
+      const isLate = !isExcused && item.record.attendanceStatus === 'LATE';
+      const isOnTime = !isExcused && !isLate;
+
+      if (statusFilter === 'on_time' && !isOnTime) return false;
+      if (statusFilter === 'late' && !isLate) return false;
+      if (statusFilter === 'excused' && !isExcused) return false;
+
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase().trim();
       const course = item.session?.courseName?.toLowerCase() ?? '';
-      const module = item.session?.moduleTitle?.toLowerCase() ?? '';
+      const mod = item.session?.moduleTitle?.toLowerCase() ?? '';
       const notes = item.record.notes?.toLowerCase() ?? '';
-      return course.includes(q) || module.includes(q) || notes.includes(q);
+      return course.includes(q) || mod.includes(q) || notes.includes(q);
     });
-  }, [historyItems, searchQuery]);
+  }, [historyItems, searchQuery, statusFilter]);
 
   if (dataLoading) {
     return (
@@ -75,17 +109,54 @@ const HistoryScreen = () => {
           <View style={styles.headerBlock}>
             {/* Stat Summary Box */}
             <View style={styles.statsRow}>
-              <View style={styles.statCard}>
-                <Text style={styles.statNumber}>{historyItems.length}</Text>
-                <Text style={styles.statLabel}>Total Presensi Hadir</Text>
+              <View style={[styles.statCard, styles.statCardSuccess]}>
+                <Text style={styles.statNumber}>{counts.onTime}</Text>
+                <Text style={styles.statLabel}>Tepat Waktu</Text>
+              </View>
+
+              <View style={[styles.statCard, styles.statCardWarning]}>
+                <Text style={styles.statNumberWarning}>{counts.late}</Text>
+                <Text style={styles.statLabel}>Terlambat</Text>
               </View>
 
               <View style={[styles.statCard, styles.statCardSecondary]}>
                 <Text style={styles.statNumberSecondary}>
                   {student.className || '-'}
                 </Text>
-                <Text style={styles.statLabel}>Kelas Praktikan</Text>
+                <Text style={styles.statLabel}>Kelas</Text>
               </View>
+            </View>
+
+            {/* Quick Status Filter Pills */}
+            <View style={styles.filterPillsRow}>
+              {[
+                { key: 'all' as const, label: `Semua (${counts.total})` },
+                { key: 'on_time' as const, label: `Tepat (${counts.onTime})` },
+                { key: 'late' as const, label: `Telat (${counts.late})` },
+                { key: 'excused' as const, label: `Izin (${counts.excused})` },
+              ].map((chip) => {
+                const active = statusFilter === chip.key;
+                return (
+                  <Pressable
+                    key={chip.key}
+                    accessibilityRole="button"
+                    onPress={() => setStatusFilter(chip.key)}
+                    style={[
+                      styles.filterChip,
+                      active ? styles.filterChipActive : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        active ? styles.filterChipTextActive : null,
+                      ]}
+                    >
+                      {chip.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
             {/* Search Bar */}
@@ -123,11 +194,15 @@ const HistoryScreen = () => {
           </View>
         }
         ListEmptyComponent={
-          searchQuery ? (
+          searchQuery || statusFilter !== 'all' ? (
             <StudentEmptyState
               icon="search-outline"
               title="Tidak Ada Riwayat yang Cocok"
-              message={`Tidak ditemukan presensi dengan kata kunci "${searchQuery}".`}
+              message={
+                searchQuery
+                  ? `Tidak ditemukan presensi dengan kata kunci "${searchQuery}".`
+                  : 'Tidak ada riwayat presensi pada kategori filter ini.'
+              }
             />
           ) : (
             <StudentEmptyState
@@ -172,25 +247,64 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...theme.shadows.card,
   },
+  statCardSuccess: {
+    backgroundColor: colors.successSoft,
+    borderColor: '#A7F3D0',
+  },
+  statCardWarning: {
+    backgroundColor: colors.warningSoft,
+    borderColor: '#FDE68A',
+  },
   statCardSecondary: {
-    backgroundColor: colors.sand,
-    borderColor: colors.borderLight,
+    backgroundColor: colors.tealSoft,
+    borderColor: '#99F6E4',
   },
   statNumber: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     color: colors.successDark,
   },
-  statNumberSecondary: {
-    fontSize: 18,
+  statNumberWarning: {
+    fontSize: 21,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.warningDark,
+  },
+  statNumberSecondary: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.tealDark,
   },
   statLabel: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  filterPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: spacing.sm,
+  },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filterChipActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  filterChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  filterChipTextActive: {
+    color: '#FFFFFF',
   },
   searchWrap: {
     flexDirection: 'row',
@@ -207,7 +321,7 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: spacing.sm,
     fontSize: 13,
-    color: colors.mochaDark,
+    color: colors.textPrimary,
     paddingVertical: 8,
   },
   sectionHeaderRow: {
@@ -219,7 +333,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   sectionSubtitle: {
     fontSize: 12,

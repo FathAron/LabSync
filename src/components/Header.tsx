@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.assistantTag,
   },
   avatarStudent: {
-    backgroundColor: colors.mocha,
+    backgroundColor: colors.tealDark,
   },
   avatarText: {
     color: '#FFFFFF',

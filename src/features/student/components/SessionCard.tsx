@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     lineHeight: 24,
   },
   subtitle: {

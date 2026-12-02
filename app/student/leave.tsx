@@ -96,6 +96,14 @@ const LeaveScreen = () => {
   } = useLeave();
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
+  >('ALL');
+
+  const filteredRequests = useMemo(() => {
+    if (statusFilter === 'ALL') return leaveRequests;
+    return leaveRequests.filter((item) => item.status === statusFilter);
+  }, [leaveRequests, statusFilter]);
 
   const availableSessions = useMemo(
     () => mySessions.map(toLeaveSession),
@@ -115,7 +123,7 @@ const LeaveScreen = () => {
   return (
     <View style={styles.container}>
       <FlatList
-        data={leaveRequests}
+        data={filteredRequests}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <LeaveStatusCard request={item} />}
         showsVerticalScrollIndicator={false}
@@ -125,11 +133,13 @@ const LeaveScreen = () => {
             {/* Info & Policy Card */}
             <View style={styles.infoCard}>
               <View style={styles.infoHeader}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={22}
-                  color={colors.mochaDark}
-                />
+                <View style={styles.infoIconBadge}>
+                  <Ionicons
+                    name="document-text-outline"
+                    size={20}
+                    color={colors.tealDark}
+                  />
+                </View>
                 <Text style={styles.infoTitle}>Pengajuan Izin Praktikum</Text>
               </View>
 
@@ -161,11 +171,49 @@ const LeaveScreen = () => {
               <Text style={styles.addButtonText}>Buat Pengajuan Izin Baru</Text>
             </Pressable>
 
+            {/* Status Filter Chips */}
+            <View style={styles.filterRow}>
+              {[
+                { key: 'ALL' as const, label: `Semua (${leaveRequests.length})` },
+                { key: 'PENDING' as const, label: `Menunggu (${pendingCount})` },
+                {
+                  key: 'APPROVED' as const,
+                  label: `Disetujui (${leaveRequests.filter((r) => r.status === 'APPROVED').length})`,
+                },
+                {
+                  key: 'REJECTED' as const,
+                  label: `Ditolak (${leaveRequests.filter((r) => r.status === 'REJECTED').length})`,
+                },
+              ].map((opt) => {
+                const active = statusFilter === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    accessibilityRole="button"
+                    onPress={() => setStatusFilter(opt.key)}
+                    style={[
+                      styles.filterPill,
+                      active ? styles.filterPillActive : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        active ? styles.filterPillTextActive : null,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
             {/* Section Header */}
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>Riwayat Pengajuan Izin</Text>
               <Text style={styles.sectionSubtitle}>
-                {leaveRequests.length} Pengajuan
+                {filteredRequests.length} Pengajuan
               </Text>
             </View>
           </View>
@@ -233,10 +281,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
+  infoIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.tealSoft,
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   infoTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     flex: 1,
   },
   infoDescription: {
@@ -257,23 +315,23 @@ const styles = StyleSheet.create({
   pendingLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.mochaDark,
+    color: colors.textPrimary,
   },
   pendingBadge: {
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: radius.pill,
-    backgroundColor: colors.butterCreamSoft,
+    backgroundColor: colors.warningSoft,
     borderWidth: 1,
-    borderColor: colors.butterCream,
+    borderColor: colors.warning,
   },
   pendingCount: {
     fontSize: 13,
     fontWeight: '800',
-    color: colors.butterCreamDark,
+    color: colors.warningDark,
   },
   addButton: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
     paddingVertical: 13,
     paddingHorizontal: spacing.lg,
     borderRadius: radius.md,
@@ -281,13 +339,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
     ...theme.shadows.button,
   },
   addButtonText: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: spacing.md,
+  },
+  filterPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filterPillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  filterPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -298,7 +382,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
   },
   sectionSubtitle: {
     fontSize: 12,
@@ -314,7 +398,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     marginTop: spacing.xs,
   },
   emptyText: {

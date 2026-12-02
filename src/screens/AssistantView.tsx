@@ -688,11 +688,12 @@ export const AssistantView = () => {
             ]}
           >
             <Ionicons
-              name="stats-chart-outline"
-              size={17}
-              color={activeTab === 'dashboard' ? colors.text : colors.textMuted}
+              name={activeTab === 'dashboard' ? 'stats-chart' : 'stats-chart-outline'}
+              size={16}
+              color={activeTab === 'dashboard' ? colors.accent : colors.textMuted}
             />
             <Text
+              numberOfLines={1}
               style={[
                 styles.tabText,
                 activeTab === 'dashboard' && styles.tabTextActive,
@@ -712,11 +713,12 @@ export const AssistantView = () => {
           ]}
         >
           <Ionicons
-            name="calendar-outline"
-            size={17}
-            color={activeTab === 'practicum' ? colors.text : colors.textMuted}
+            name={activeTab === 'practicum' ? 'calendar' : 'calendar-outline'}
+            size={16}
+            color={activeTab === 'practicum' ? colors.accent : colors.textMuted}
           />
           <Text
+            numberOfLines={1}
             style={[
               styles.tabText,
               activeTab === 'practicum' && styles.tabTextActive,
@@ -735,17 +737,18 @@ export const AssistantView = () => {
           ]}
         >
           <Ionicons
-            name="document-text-outline"
-            size={17}
-            color={activeTab === 'leave' ? colors.text : colors.textMuted}
+            name={activeTab === 'leave' ? 'document-text' : 'document-text-outline'}
+            size={16}
+            color={activeTab === 'leave' ? colors.accent : colors.textMuted}
           />
           <Text
+            numberOfLines={1}
             style={[
               styles.tabText,
               activeTab === 'leave' && styles.tabTextActive,
             ]}
           >
-            Pengajuan Izin
+            Perizinan
           </Text>
         </Pressable>
 
@@ -754,18 +757,19 @@ export const AssistantView = () => {
           onPress={() => setActiveTab('maps')}
           style={[
             styles.tabButton,
-            activeTab === 'maps' && styles.tabButtonActive,
+            activeTab === 'maps' && styles.tabButtonMapActive,
           ]}
         >
           <Ionicons
-            name="map-outline"
-            size={17}
-            color={activeTab === 'maps' ? colors.text : colors.textMuted}
+            name={activeTab === 'maps' ? 'map' : 'map-outline'}
+            size={16}
+            color={activeTab === 'maps' ? colors.teal : colors.textMuted}
           />
           <Text
+            numberOfLines={1}
             style={[
               styles.tabText,
-              activeTab === 'maps' && styles.tabTextActive,
+              activeTab === 'maps' && styles.tabTextMapActive,
             ]}
           >
             Peta Lab
@@ -953,15 +957,22 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
   },
   tabButtonActive: {
-    borderBottomColor: colors.primary,
+    borderBottomColor: colors.accent,
+  },
+  tabButtonMapActive: {
+    borderBottomColor: colors.teal,
   },
   tabText: {
     color: colors.textMuted,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   tabTextActive: {
-    color: colors.text,
+    color: colors.accent,
+    fontWeight: '800',
+  },
+  tabTextMapActive: {
+    color: colors.tealDark,
     fontWeight: '800',
   },
   listContent: {

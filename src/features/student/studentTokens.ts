@@ -20,6 +20,14 @@ export const colors = {
   accentDark: '#1D4ED8',
   accentSoft: '#EFF6FF',
 
+  // Vibrant Secondary Accents — Teal & Cyan (Schedule, Maps, Labs & Telemetry)
+  teal: '#0D9488',
+  tealDark: '#0F766E',
+  tealSoft: '#F0FDFA',
+  cyan: '#0891B2',
+  cyanDark: '#0E7490',
+  cyanSoft: '#ECFEFF',
+
   // Canvas & Surfaces — Light-First
   background: '#F8FAFC',
   surface: '#FFFFFF',
@@ -50,9 +58,9 @@ export const colors = {
   warningSoft: '#FFFBEB',
 
   // Semantic: Danger (REJECTED / UNPAID / FAILED / DESTRUCTIVE)
-  danger: '#DC2626',
-  dangerDark: '#991B1B',
-  dangerSoft: '#FEF2F2',
+  danger: '#E11D48',
+  dangerDark: '#BE123C',
+  dangerSoft: '#FFF1F2',
 
   // Semantic: Neutral (CLOSED / IDLE)
   neutral: '#64748B',

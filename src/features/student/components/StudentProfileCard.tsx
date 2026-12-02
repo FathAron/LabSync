@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 15,
     fontWeight: '800',
-    color: colors.mochaDark,
+    color: colors.primary,
     lineHeight: 20,
   },
   meta: {

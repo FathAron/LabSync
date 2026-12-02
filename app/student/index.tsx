@@ -230,7 +230,7 @@ export default function StudentDashboardScreen() {
           <View style={styles.heroActions}>
             <AppButton
               label="SCAN QR PRESENSI"
-              variant="primary"
+              variant="accent"
               size="lg"
               icon="qr-code-outline"
               onPress={() => openQrScanner(primaryActiveSession ? String(primaryActiveSession.id) : undefined)}
@@ -252,18 +252,32 @@ export default function StudentDashboardScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => router.push('/student/history')}
-            style={({ pressed }) => [styles.statPill, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.statPill,
+              styles.statPillSuccess,
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.statValue}>{myRecords.length}</Text>
+            <Text style={[styles.statValue, { color: colors.successDark }]}>
+              {myRecords.length}
+            </Text>
             <Text style={styles.statLabel}>Total Hadir</Text>
           </Pressable>
 
-          <View style={styles.statPill}>
-            <Text style={styles.statValue}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/student/maps')}
+            style={({ pressed }) => [
+              styles.statPill,
+              styles.statPillTeal,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={[styles.statValue, { color: colors.tealDark }]}>
               {formatDisplayClass(student.className) || '-'}
             </Text>
-            <Text style={styles.statLabel}>Kelas</Text>
-          </View>
+            <Text style={styles.statLabel}>Kelas • Peta</Text>
+          </Pressable>
 
           <Pressable
             accessibilityRole="button"
@@ -507,6 +521,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     paddingHorizontal: spacing.sm,
     alignItems: 'center',
+  },
+  statPillSuccess: {
+    backgroundColor: colors.successSoft,
+    borderColor: '#A7F3D0',
+  },
+  statPillTeal: {
+    backgroundColor: colors.tealSoft,
+    borderColor: '#99F6E4',
   },
   statPillAlert: {
     backgroundColor: colors.dangerSoft,
