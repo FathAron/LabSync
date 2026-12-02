@@ -104,12 +104,12 @@ const SessionControlModal = ({
           </View>
 
           <Text style={styles.title}>
-            {isOpening ? 'Mulai Praktikum Sekarang?' : 'Tutup Sesi Praktikum?'}
+            {isOpening ? 'Buka Sesi Praktikum?' : 'Tutup Sesi Praktikum?'}
           </Text>
 
           <Text style={styles.description}>
             {isOpening
-              ? `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan diaktifkan beserta QR Code dinamis dan kode 6 digit.`
+              ? `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan diaktifkan dengan status Berlangsung. Mahasiswa belum dapat absen sebelum Anda membuka QR Code / Kode Presensi.`
               : `Sesi ${session.courseName} untuk ${formatDisplayClass(session.className)} akan ditutup. QR Code & kode manual langsung dinonaktifkan.`}
           </Text>
 
@@ -200,7 +200,7 @@ const SessionControlModal = ({
                 {submitting
                   ? 'Memproses...'
                   : isOpening
-                  ? 'Ya, Mulai & Buka QR'
+                  ? 'Ya, Buka Sesi'
                   : 'Ya, Tutup Sesi'}
               </Text>
             </Pressable>

@@ -14,7 +14,9 @@ const {
   normalizeManualCode,
   calculateHaversineDistanceMeters,
   createRateLimiter,
+  getChallengeStatus,
   createOrRefreshChallenge,
+  closeAttendanceWindow,
   closeSessionWithChallenge,
   verifyAttendanceChallenge,
   submitAttendance,
@@ -1219,6 +1221,166 @@ describe('QR & Manual Attendance Security Engine', () => {
       }
     } finally {
       await new Promise((resolve) => srv.server.close(resolve));
+    }
+  });
+
+  it('blocks attendance on ACTIVE session until Asprak explicitly opens QR/code, and locks again on closeAttendanceWindow', async () => {
+    const seed = createBaseSeed({
+      sessions: {
+        sess_open_locked: {
+          id: 'sess_open_locked',
+          courseName: 'Basis Data',
+          courseCode: 'IF202',
+          moduleCode: 'RESPONSI',
+          moduleTitle: 'RESPONSI AKHIR',
+          className: 'Kelas C',
+          targetClassCode: 'C',
+          laboratoryId: 'lab_c1',
+          laboratoryName: 'Lab C1',
+          room: 'Lab ABC',
+          assistantId: 'asprak_1',
+          assistantName: 'Adelia C',
+          date: '2026-12-03',
+          day: 'Kamis',
+          startTime: '08:00',
+          endTime: '10:00',
+          totalStudents: 6,
+          status: 'ACTIVE',
+          attendanceOpen: false,
+          gracePeriodMinutes: 15,
+          fineAmount: 15000,
+        },
+      },
+    });
+    const db = createMockDb(seed);
+    const auth = {
+      async verifyIdToken(token) {
+        if (token === 'token-asprak') return { uid: 'asprak_1' };
+        if (token === 'token-student') return { uid: 'student_1' };
+        throw new Error('bad token');
+      },
+    };
+    const srv = createAttendanceHttpServer({
+      db,
+      auth,
+      nowProvider: () => BASE_NOW_MS,
+    });
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = srv.address().port;
+
+    const reqJson = (method, reqPath, token, body) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path: reqPath,
+            method,
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(body ? { 'Content-Type': 'application/json' } : {}),
+            },
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode,
+                body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        if (body) req.write(JSON.stringify(body));
+        req.end();
+      });
+
+    try {
+      // 1. GET status on ACTIVE session with attendanceOpen: false MUST NOT auto-open QR/code
+      const initialStatus = await reqJson(
+        'GET',
+        '/api/attendance/challenge/sess_open_locked',
+        'token-asprak'
+      );
+      assert.equal(initialStatus.status, 200);
+      assert.equal(initialStatus.body.data.attendanceOpen, false);
+      assert.equal(initialStatus.body.data.challenge, null);
+
+      const challengeSnapBefore = await db
+        .collection('attendanceChallenges')
+        .doc('sess_open_locked')
+        .get();
+      assert.equal(challengeSnapBefore.exists, false);
+
+      // 2. Asprak opens attendance explicitly, then locks it -> student rejected even with stale code/QR
+      const opened = await reqJson('POST', '/api/attendance/challenge', 'token-asprak', {
+        sessionId: 'sess_open_locked',
+      });
+      assert.equal(opened.status, 200);
+      assert.equal(opened.body.data.attendanceOpen, true);
+      assert.equal(opened.body.data.session.attendanceOpen, true);
+
+      const locked = await reqJson(
+        'POST',
+        '/api/attendance/challenge/close',
+        'token-asprak',
+        { sessionId: 'sess_open_locked' }
+      );
+      assert.equal(locked.status, 200);
+      assert.equal(locked.body.data.attendanceOpen, false);
+      assert.equal(locked.body.data.session.status, 'ACTIVE');
+
+      const blockedVerify = await reqJson('POST', '/api/attendance/verify', 'token-student', {
+        method: 'QR',
+        qrData: opened.body.data.qrPayload,
+        location: makeGpsPoint(10, BASE_NOW_MS),
+      });
+      assert.equal(blockedVerify.status, 409);
+      assert.equal(blockedVerify.body.code, 'ATTENDANCE_NOT_OPEN');
+
+      // 3. Asprak re-opens attendance -> student can verify & submit cleanly
+      const reopened = await createOrRefreshChallenge({
+        db,
+        uid: 'asprak_1',
+        sessionId: 'sess_open_locked',
+        nowMs: BASE_NOW_MS + 1_000,
+      });
+      assert.equal(reopened.attendanceOpen, true);
+
+      const statusAfterOpen = await getChallengeStatus({
+        db,
+        uid: 'asprak_1',
+        sessionId: 'sess_open_locked',
+        nowMs: BASE_NOW_MS + 1_000,
+      });
+      assert.equal(statusAfterOpen.attendanceOpen, true);
+      assert.ok(statusAfterOpen.manualCode);
+
+      const submitOk = await submitAttendance({
+        db,
+        rateLimiter: createRateLimiter(),
+        uid: 'student_1',
+        method: 'MANUAL_CODE',
+        manualCode: reopened.manualCode,
+        sessionId: 'sess_open_locked',
+        location: makeGpsPoint(10, BASE_NOW_MS + 2_000),
+        nowMs: BASE_NOW_MS + 2_000,
+      });
+      assert.equal(submitOk.ok, true);
+
+      // 4. Locking attendance directly via closeAttendanceWindow preserves ACTIVE session status
+      const pausedDirect = await closeAttendanceWindow({
+        db,
+        uid: 'asprak_1',
+        sessionId: 'sess_open_locked',
+        nowMs: BASE_NOW_MS + 3_000,
+      });
+      assert.equal(pausedDirect.attendanceOpen, false);
+      assert.equal(pausedDirect.session.status, 'ACTIVE');
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
     }
   });
 });

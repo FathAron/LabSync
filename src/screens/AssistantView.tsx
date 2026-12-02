@@ -240,14 +240,10 @@ export const AssistantView = () => {
         const result = await openSession(targetSession.id);
         if (result.ok) {
           showToast(
-            'Sesi praktikum dimulai! Menampilkan QR Code & Kode 6 Digit.',
+            'Sesi praktikum dibuka! Ketuk "Buka Presensi" untuk menerbitkan QR & Kode 6 Digit saat absen dimulai.',
             'success'
           );
           setConfirmAction(null);
-          router.push({
-            pathname: '/assistant/qr/[sessionId]',
-            params: { sessionId: targetSession.id },
-          });
         } else {
           showToast(result.message, 'error');
         }
@@ -359,7 +355,10 @@ export const AssistantView = () => {
               {activeScopedSession.courseName}
             </Text>
             <Text style={styles.activeQrHeroSub} numberOfLines={1}>
-              {activeScopedSession.moduleCode} · {formatDisplayClass(activeScopedSession.className)} · Ketuk untuk QR & Monitoring
+              {activeScopedSession.moduleCode} · {formatDisplayClass(activeScopedSession.className)} ·{' '}
+              {activeScopedSession.attendanceOpen === true
+                ? 'Presensi Dibuka · Ketuk untuk Kelola QR'
+                : 'Presensi Belum Dibuka · Ketuk untuk Buka QR'}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
@@ -493,6 +492,7 @@ export const AssistantView = () => {
     const isActive = item.status === 'ACTIVE';
     const isPending = item.status === 'PENDING';
     const isClosed = item.status === 'CLOSED';
+    const isAttendanceOpen = isActive && item.attendanceOpen === true;
 
     return (
       <View style={[styles.card, isActive && styles.cardActive]}>
@@ -501,7 +501,37 @@ export const AssistantView = () => {
           <View style={styles.classPill}>
             <Text style={styles.classPillText}>{formatDisplayClass(item.className)}</Text>
           </View>
-          <StatusBadge status={item.status} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {isActive ? (
+              <View
+                style={[
+                  styles.classPill,
+                  {
+                    backgroundColor: isAttendanceOpen
+                      ? colors.successSoft
+                      : colors.warningSoft,
+                    borderColor: isAttendanceOpen
+                      ? colors.success
+                      : colors.warning,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.classPillText,
+                    {
+                      color: isAttendanceOpen
+                        ? colors.successDark
+                        : colors.warningDark,
+                    },
+                  ]}
+                >
+                  {isAttendanceOpen ? 'Presensi Dibuka' : 'Presensi Terkunci'}
+                </Text>
+              </View>
+            ) : null}
+            <StatusBadge status={item.status} />
+          </View>
         </View>
 
         {/* TITLE */}
@@ -574,7 +604,7 @@ export const AssistantView = () => {
                 ]}
               >
                 <Ionicons name="play-circle-outline" size={17} color={colors.successDark} />
-                <Text style={styles.btnSuccessText}>Mulai Praktikum</Text>
+                <Text style={styles.btnSuccessText}>Buka Sesi</Text>
               </Pressable>
 
               <Pressable
@@ -618,7 +648,9 @@ export const AssistantView = () => {
                 ]}
               >
                 <Ionicons name="qr-code-outline" size={17} color={colors.primaryText} />
-                <Text style={styles.btnPrimaryText}>Tampilkan QR</Text>
+                <Text style={styles.btnPrimaryText}>
+                  {isAttendanceOpen ? 'Kelola QR & Kode' : 'Buka Presensi'}
+                </Text>
               </Pressable>
 
               <Pressable

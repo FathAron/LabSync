@@ -272,6 +272,7 @@ const normalizeSession = (
       raw.status === 'CLOSED'
         ? raw.status
         : 'PENDING',
+    attendanceOpen: raw.attendanceOpen === true,
     openedAt:
       typeof raw.openedAt === 'string'
         ? raw.openedAt
@@ -966,6 +967,7 @@ export const createSession = async (
       assistantName: assistant.name,
       totalStudents,
       status: 'PENDING',
+      attendanceOpen: false,
       openedAt: null,
       closedAt: null,
       notes: input.notes?.trim() ?? '',
@@ -1259,6 +1261,7 @@ export const openSession = async (
 
       transaction.update(ref, {
         status: 'ACTIVE',
+        attendanceOpen: false,
         openedAt,
         closedAt: null,
         updatedAt: timestamp,
@@ -1308,6 +1311,7 @@ export const closeSession = async (
 
       transaction.update(ref, {
         status: 'CLOSED',
+        attendanceOpen: false,
         closedAt,
         updatedAt: timestamp,
         lastActivityAt: timestamp,

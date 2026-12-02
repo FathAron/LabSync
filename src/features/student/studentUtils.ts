@@ -98,6 +98,23 @@ export const sameId = (a: unknown, b: unknown): boolean => {
   return String(x) === String(y);
 };
 
+/**
+ * Praktikan hanya diizinkan melakukan presensi apabila:
+ * 1. Sesi berstatus ACTIVE (sedang berlangsung),
+ * 2. Asprak sudah membuka gerbang presensi (QR / kode 6 digit -> attendanceOpen === true),
+ * 3. Praktikan belum melakukan presensi di sesi tersebut.
+ */
+export const canStudentAttendSession = (
+  session: { status?: string; attendanceOpen?: boolean } | null | undefined,
+  attended = false
+): boolean =>
+  Boolean(
+    session &&
+      session.status === SESSION_STATUS.ACTIVE &&
+      session.attendanceOpen === true &&
+      !attended
+  );
+
 export const sameText = (a: unknown, b: unknown): boolean =>
   asText(a).trim().toLowerCase() === asText(b).trim().toLowerCase();
 
@@ -144,6 +161,7 @@ export const readSession = (session: unknown): SessionInfo | null => {
   return {
     id,
     status,
+    attendanceOpen: pickFirst(session, ['attendanceOpen']) === true,
     courseName: asText(
       pickFirst(session, ['courseName', 'practicumName', 'practicum', 'subject', 'title', 'name']),
       'Praktikum'
