@@ -48,7 +48,7 @@ const StudentLayout = () => {
             paddingBottom: insets.bottom > 0 ? insets.bottom - 4 : 8,
             paddingTop: 8,
             elevation: 4,
-            shadowColor: '#0F172A',
+            shadowColor: '#2C2718',
             shadowOffset: { width: 0, height: -2 },
             shadowOpacity: 0.04,
             shadowRadius: 8,
@@ -165,15 +165,15 @@ const StudentLayout = () => {
         <Tabs.Screen
           name="scanner"
           options={{
-            href: null,
+            tabBarItemStyle: { display: 'none' },
             title: 'Scan QR',
           }}
         />
         <Tabs.Screen
           name="attendance"
           options={{
-            href: null,
-            title: 'Kode Presensi',
+            tabBarItemStyle: { display: 'none' },
+            title: 'Presensi',
           }}
         />
       </Tabs>
