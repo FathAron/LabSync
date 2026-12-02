@@ -317,6 +317,162 @@ const verifyExpoReceipts = async (ticketIds) => {
 };
 
 /**
+ * Memisahkan batch token berdasarkan kelompok `experienceId` dari respons error Expo
+ * `PUSH_TOO_MANY_EXPERIENCE_IDS` agar satu project token tidak menggagalkan project lain.
+ */
+const splitBatchByExperienceIds = (batch, details = {}) => {
+  const tokenToGroup = new Map();
+  if (details && typeof details === 'object') {
+    for (const [expId, tokenList] of Object.entries(details)) {
+      if (Array.isArray(tokenList)) {
+        for (const t of tokenList) {
+          tokenToGroup.set(String(t), expId);
+        }
+      }
+    }
+  }
+
+  if (tokenToGroup.size === 0) {
+    return batch.map((item) => [item]);
+  }
+
+  const groups = new Map();
+  for (const item of batch) {
+    const groupKey = tokenToGroup.get(item.token) || `single:${item.token}`;
+    if (!groups.has(groupKey)) groups.set(groupKey, []);
+    groups.get(groupKey).push(item);
+  }
+  return Array.from(groups.values());
+};
+
+/**
+ * Mengirim satu batch pesan Expo Push dan memproses tiket per token.
+ */
+const sendExpoPushBatch = async (batch, notification, allowSplit = true) => {
+  const messages = batch.map((item) => ({
+    to: item.token,
+    title: notification.title,
+    body: notification.body,
+    data: notification.data,
+    priority: 'high',
+    channelId: 'default',
+  }));
+
+  console.log(`\n[EXPO REQUEST]\nMessages prepared: ${messages.length}`);
+
+  let response;
+  try {
+    response = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(messages),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    console.log('Expo response received: true');
+  } catch (networkErr) {
+    console.error('[EXPO REQUEST] Network failure:', errorMessage(networkErr));
+    throw new Error(`Koneksi ke Expo Push Service gagal: ${errorMessage(networkErr)}`);
+  }
+
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(`Expo Push Service mengembalikan respons tidak valid (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    const mixedProjectErr = Array.isArray(result.errors)
+      ? result.errors.find((e) => e?.code === 'PUSH_TOO_MANY_EXPERIENCE_IDS')
+      : null;
+
+    if (allowSplit && mixedProjectErr && batch.length > 1) {
+      const subBatches = splitBatchByExperienceIds(batch, mixedProjectErr.details);
+      console.warn(
+        `[EXPO SPLIT] Memecah ${batch.length} token campuran project menjadi ${subBatches.length} batch terpisah.`
+      );
+      let splitAccepted = 0;
+      let splitFailed = 0;
+      const splitErrors = [];
+      const splitTicketIds = [];
+
+      for (const subBatch of subBatches) {
+        try {
+          const subRes = await sendExpoPushBatch(subBatch, notification, false);
+          splitAccepted += subRes.accepted;
+          splitFailed += subRes.failed;
+          splitErrors.push(...subRes.errors);
+          splitTicketIds.push(...subRes.ticketIds);
+        } catch (subErr) {
+          splitFailed += subBatch.length;
+          splitErrors.push({ code: 'BATCH_ERROR', message: errorMessage(subErr) });
+        }
+      }
+
+      return {
+        accepted: splitAccepted,
+        failed: splitFailed,
+        errors: splitErrors,
+        ticketIds: splitTicketIds,
+      };
+    }
+
+    throw new Error(
+      `Expo HTTP ${response.status}: ${JSON.stringify(result.errors || result)}`
+    );
+  }
+
+  let accepted = 0;
+  let failed = 0;
+  const errors = [];
+  const ticketIds = [];
+  const tickets = Array.isArray(result.data)
+    ? result.data
+    : result.data
+      ? [result.data]
+      : [];
+
+  for (let index = 0; index < batch.length; index += 1) {
+    const ticket = tickets[index];
+
+    if (ticket?.status === 'ok') {
+      accepted += 1;
+      if (ticket.id) {
+        ticketIds.push(ticket.id);
+      }
+      continue;
+    }
+
+    failed += 1;
+    const code = ticket?.details?.error || 'UNKNOWN';
+    const msg = ticket?.message || 'Push notification ditolak oleh Expo.';
+    errors.push({ code, message: msg });
+    console.error(`[EXPO TICKET ERROR] Token #${index}: ${code} - ${msg}`);
+
+    if (code === 'DeviceNotRegistered') {
+      try {
+        await batch[index].tokenRef.set(
+          {
+            enabled: false,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        console.log(`[TOKEN DEACTIVATED] Token tidak terdaftar dinonaktifkan: ${batch[index].token.slice(0, 15)}...`);
+      } catch {
+        // Abaikan jika gagal update flag
+      }
+    }
+  }
+
+  console.log(`\n[EXPO TICKET]\nAccepted: ${accepted}\nRejected: ${failed}`);
+  return { accepted, failed, errors, ticketIds };
+};
+
+/**
  * Mengirim notifikasi ke Expo Push Service dengan format payload Android yang optimal.
  */
 const sendExpoPush = async (tokens, notification) => {
@@ -331,87 +487,11 @@ const sendExpoPush = async (tokens, notification) => {
     start += MAX_MESSAGES_PER_REQUEST
   ) {
     const batch = tokens.slice(start, start + MAX_MESSAGES_PER_REQUEST);
-    const messages = batch.map((item) => ({
-      to: item.token,
-      title: notification.title,
-      body: notification.body,
-      data: notification.data,
-      priority: 'high',
-      channelId: 'default',
-    }));
-
-    console.log(`\n[EXPO REQUEST]\nMessages prepared: ${messages.length}`);
-
-    let response;
-    try {
-      response = await fetch(EXPO_PUSH_URL, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(messages),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      console.log('Expo response received: true');
-    } catch (networkErr) {
-      console.error('[EXPO REQUEST] Network failure:', errorMessage(networkErr));
-      throw new Error(`Koneksi ke Expo Push Service gagal: ${errorMessage(networkErr)}`);
-    }
-
-    let result;
-    try {
-      result = await response.json();
-    } catch {
-      throw new Error(`Expo Push Service mengembalikan respons tidak valid (HTTP ${response.status}).`);
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Expo HTTP ${response.status}: ${JSON.stringify(result.errors || result)}`
-      );
-    }
-
-    const tickets = Array.isArray(result.data)
-      ? result.data
-      : result.data
-        ? [result.data]
-        : [];
-
-    for (let index = 0; index < batch.length; index += 1) {
-      const ticket = tickets[index];
-
-      if (ticket?.status === 'ok') {
-        accepted += 1;
-        if (ticket.id) {
-          ticketIds.push(ticket.id);
-        }
-        continue;
-      }
-
-      failed += 1;
-      const code = ticket?.details?.error || 'UNKNOWN';
-      const msg = ticket?.message || 'Push notification ditolak oleh Expo.';
-      errors.push({ code, message: msg });
-      console.error(`[EXPO TICKET ERROR] Token #${index}: ${code} - ${msg}`);
-
-      if (code === 'DeviceNotRegistered') {
-        try {
-          await batch[index].tokenRef.set(
-            {
-              enabled: false,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          );
-          console.log(`[TOKEN DEACTIVATED] Token tidak terdaftar dinonaktifkan: ${batch[index].token.slice(0, 15)}...`);
-        } catch {
-          // Abaikan jika gagal update flag
-        }
-      }
-    }
-
-    console.log(`\n[EXPO TICKET]\nAccepted: ${accepted}\nRejected: ${failed}`);
+    const batchResult = await sendExpoPushBatch(batch, notification, true);
+    accepted += batchResult.accepted;
+    failed += batchResult.failed;
+    errors.push(...batchResult.errors);
+    ticketIds.push(...batchResult.ticketIds);
   }
 
   // Lakukan pengecekan Expo Push Receipt jika ada ticket yang diterima
@@ -1032,6 +1112,7 @@ module.exports = {
   initializeFirebase,
   getTokensForClassNames,
   getTokensForStudent,
+  splitBatchByExperienceIds,
   sendExpoPush,
   dispatchNotification,
   handleSessionOpened,

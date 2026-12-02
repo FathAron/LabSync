@@ -204,3 +204,79 @@ test('academic class matching: Class A matches sessions in Lab A1 and Lab A2, ne
   assert.equal(isClassMatching('', 'C'), false);
   assert.equal(isClassMatching(null, 'C'), false);
 });
+
+test('splitBatchByExperienceIds & sendExpoPush isolate mixed EAS experienceId tokens safely', async () => {
+  const { splitBatchByExperienceIds, sendExpoPush } = require('../index');
+
+  const mixedBatch = [
+    { token: 'ExponentPushToken[adelia-1]' },
+    { token: 'ExponentPushToken[aron-1]' },
+    { token: 'ExponentPushToken[adelia-2]' },
+  ];
+
+  const grouped = splitBatchByExperienceIds(mixedBatch, {
+    '@adeliars/labsync': ['ExponentPushToken[adelia-1]', 'ExponentPushToken[adelia-2]'],
+    '@fatharon/labsync': ['ExponentPushToken[aron-1]'],
+  });
+
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(
+    grouped[0].map((x) => x.token),
+    ['ExponentPushToken[adelia-1]', 'ExponentPushToken[adelia-2]']
+  );
+  assert.deepEqual(
+    grouped[1].map((x) => x.token),
+    ['ExponentPushToken[aron-1]']
+  );
+
+  // Mock global fetch: batch gabungan ditolak 400 PUSH_TOO_MANY_EXPERIENCE_IDS, lalu sub-batch @adeliars berhasil!
+  const originalFetch = global.fetch;
+  let calls = 0;
+  global.fetch = async (url, init) => {
+    calls += 1;
+    const body = JSON.parse(init.body);
+    if (String(url).includes('/push/getReceipts')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: {} }),
+      };
+    }
+    if (body.length > 2) {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          errors: [
+            {
+              code: 'PUSH_TOO_MANY_EXPERIENCE_IDS',
+              details: {
+                '@adeliars/labsync': ['ExponentPushToken[adelia-1]', 'ExponentPushToken[adelia-2]'],
+                '@fatharon/labsync': ['ExponentPushToken[aron-1]'],
+              },
+            },
+          ],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: body.map((_, idx) => ({ status: 'ok', id: `ticket-${calls}-${idx}` })),
+      }),
+    };
+  };
+
+  try {
+    const res = await sendExpoPush(mixedBatch, {
+      title: 'Test',
+      body: 'Mixed projects',
+      data: { type: 'SESSION_OPENED' },
+    });
+    assert.equal(res.accepted, 3);
+    assert.equal(res.failed, 0);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
