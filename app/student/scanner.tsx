@@ -4,15 +4,12 @@ import {
   Animated,
   Easing,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
-import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,6 +29,13 @@ import {
   verifyStudentAttendanceChallenge,
 } from '../../src/services/attendanceQrService';
 import { getVerifiedAttendanceLocation } from '../../src/services/locationService';
+import {
+  loadSafeCameraModule,
+  triggerHapticImpactMedium,
+  triggerHapticNotification,
+  type BarcodeScanPayload,
+  type ExpoCameraModuleShape,
+} from '../../src/utils/safeExpoModules';
 import type {
   AttendanceSubmitResult,
   AttendanceVerifyResult,
@@ -39,6 +43,220 @@ import type {
 import { colors, radius, spacing } from '../../src/styles/theme';
 
 const VIEWFINDER_SIZE = 252;
+
+interface NativeCameraViewportProps {
+  cameraMod: ExpoCameraModuleShape;
+  torchEnabled: boolean;
+  verifying: boolean;
+  scanError: string | null;
+  scanLineY: Animated.Value;
+  topInset: number;
+  bottomInset: number;
+  onBack: () => void;
+  onToggleTorch: () => void;
+  onBarcodeScanned: (result: BarcodeScanPayload) => void;
+  onGoManual: () => void;
+  onResetScanError: () => void;
+}
+
+const NativeCameraViewport: React.FC<NativeCameraViewportProps> = ({
+  cameraMod,
+  torchEnabled,
+  verifying,
+  scanError,
+  scanLineY,
+  topInset,
+  bottomInset,
+  onBack,
+  onToggleTorch,
+  onBarcodeScanned,
+  onGoManual,
+  onResetScanError,
+}) => {
+  const [permission, requestPermission] = cameraMod.useCameraPermissions();
+  const CameraView = cameraMod.CameraView;
+
+  if (!permission || !permission.granted) {
+    const canAskAgain = permission?.canAskAgain ?? true;
+    const isDenied = Boolean(permission && !permission.granted && !permission.canAskAgain);
+
+    return (
+      <View style={styles.permissionScreen}>
+        <AppCard padding="lg" style={styles.permissionCard}>
+          <View style={styles.permissionIcon}>
+            <Ionicons name="camera-outline" size={30} color={colors.primary} />
+          </View>
+          <Text style={styles.permissionTitle}>
+            {isDenied ? 'Izin Kamera Dinonaktifkan' : 'Izinkan Akses Kamera'}
+          </Text>
+          <Text style={styles.permissionDesc}>
+            {isDenied
+              ? 'Aktifkan izin kamera pada pengaturan perangkat untuk memindai QR Code presensi, atau gunakan kode manual 6 digit.'
+              : 'LabSync menggunakan kamera perangkat hanya untuk memindai QR Code presensi resmi di laboratorium.'}
+          </Text>
+
+          <View style={styles.permissionActions}>
+            {canAskAgain ? (
+              <AppButton
+                label="Aktifkan Kamera"
+                icon="camera"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  void requestPermission();
+                }}
+              />
+            ) : (
+              <AppButton
+                label="Buka Pengaturan Perangkat"
+                icon="settings-outline"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  void Linking.openSettings();
+                }}
+              />
+            )}
+
+            <AppButton
+              label="Masukkan Kode Manual 6 Digit"
+              icon="keypad-outline"
+              variant="secondary"
+              fullWidth
+              onPress={onGoManual}
+            />
+
+            <AppButton
+              label="Kembali"
+              variant="ghost"
+              fullWidth
+              onPress={onBack}
+            />
+          </View>
+        </AppCard>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.scannerRoot}>
+      <CameraView
+        style={StyleSheet.absoluteFill}
+        facing="back"
+        enableTorch={torchEnabled}
+        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+        onBarcodeScanned={onBarcodeScanned}
+      />
+
+      {/* Overlay framing */}
+      <View style={[styles.overlayLayer, { paddingTop: Math.max(topInset, spacing.md) }]}>
+        {/* Top Control Bar */}
+        <View style={styles.topControls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Kembali"
+            onPress={onBack}
+            style={({ pressed }) => [styles.circleControl, pressed && styles.pressed]}
+          >
+            <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
+          </Pressable>
+
+          <View style={styles.titlePill}>
+            <Ionicons name="scan-outline" size={15} color="#FFFFFF" />
+            <Text style={styles.titlePillText}>Scan QR Presensi</Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={torchEnabled ? 'Matikan flash' : 'Nyalakan flash'}
+            onPress={onToggleTorch}
+            style={({ pressed }) => [
+              styles.circleControl,
+              torchEnabled && styles.circleControlActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Ionicons
+              name={torchEnabled ? 'flash' : 'flash-outline'}
+              size={20}
+              color="#FFFFFF"
+            />
+          </Pressable>
+        </View>
+
+        {/* Center Viewfinder Square */}
+        <View style={styles.centerZone}>
+          <View style={styles.viewfinderBox}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
+
+            {!verifying && !scanError ? (
+              <Animated.View
+                style={[
+                  styles.scanLine,
+                  { transform: [{ translateY: scanLineY }] },
+                ]}
+              />
+            ) : null}
+          </View>
+
+          <Text style={styles.instructionText}>
+            {verifying
+              ? 'Memeriksa QR & memvalidasi posisi GPS di laboratorium...'
+              : 'Arahkan kamera ke QR Code presensi dari Asprak'}
+          </Text>
+        </View>
+
+        {/* Bottom Drawer: Error or Manual Alternative */}
+        <View
+          style={[
+            styles.bottomPanel,
+            { paddingBottom: Math.max(bottomInset + spacing.md, spacing.xl) },
+          ]}
+        >
+          {scanError ? (
+            <View style={styles.errorBox}>
+              <View style={styles.errorHeader}>
+                <Ionicons name="alert-circle" size={18} color="#FCA5A5" />
+                <Text style={styles.errorText}>{scanError}</Text>
+              </View>
+              <View style={styles.errorActions}>
+                <AppButton
+                  label="Pindai Ulang"
+                  variant="accent"
+                  size="sm"
+                  icon="refresh-outline"
+                  onPress={onResetScanError}
+                  style={styles.flexBtn}
+                />
+                <AppButton
+                  label="Kode Manual"
+                  variant="secondary"
+                  size="sm"
+                  icon="keypad-outline"
+                  onPress={onGoManual}
+                  style={styles.flexBtn}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onGoManual}
+              style={({ pressed }) => [styles.manualPillBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="keypad-outline" size={18} color={colors.primary} />
+              <Text style={styles.manualPillText}>Masukkan Kode Presensi 6 Digit</Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+};
 
 export default function StudentQrScannerScreen() {
   const router = useRouter();
@@ -49,7 +267,7 @@ export default function StudentQrScannerScreen() {
     ? params.sessionId[0]
     : params.sessionId;
 
-  const [permission, requestPermission] = useCameraPermissions();
+  const cameraMod = loadSafeCameraModule();
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [retryingGeofence, setRetryingGeofence] = useState(false);
@@ -158,7 +376,7 @@ export default function StudentQrScannerScreen() {
   );
 
   const handleBarcodeScanned = useCallback(
-    async (result: BarcodeScanningResult) => {
+    async (result: BarcodeScanPayload) => {
       if (scanLockRef.current || verifiedChallenge || submitResult || geofenceIssue) {
         return;
       }
@@ -170,18 +388,14 @@ export default function StudentQrScannerScreen() {
 
       const parsed = parseLabSyncQrPayload(rawData);
       if (!parsed) {
-        if (Platform.OS !== 'web') {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-        }
+        triggerHapticNotification('error');
         setScanError(
           'QR Code ini bukan format presensi LabSync. Arahkan kamera ke QR yang ditampilkan oleh Asprak.'
         );
         return;
       }
 
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-      }
+      triggerHapticImpactMedium();
 
       setLastScannedQrData(rawData);
       await verifyQrWithGeofence(rawData, false);
@@ -280,53 +494,25 @@ export default function StudentQrScannerScreen() {
     );
   }
 
-  // Permission loading / belum diminta / ditolak
-  if (!permission || !permission.granted) {
-    const canAskAgain = permission?.canAskAgain ?? true;
-    const isDenied = Boolean(permission && !permission.granted && !permission.canAskAgain);
-
+  if (!cameraMod) {
     return (
       <View style={styles.permissionScreen}>
         <AppCard padding="lg" style={styles.permissionCard}>
           <View style={styles.permissionIcon}>
-            <Ionicons name="camera-outline" size={30} color={colors.primary} />
+            <Ionicons name="qr-code-outline" size={30} color={colors.primary} />
           </View>
-          <Text style={styles.permissionTitle}>
-            {isDenied ? 'Izin Kamera Dinonaktifkan' : 'Izinkan Akses Kamera'}
-          </Text>
+          <Text style={styles.permissionTitle}>Kamera QR Belum Tersedia di Build Ini</Text>
           <Text style={styles.permissionDesc}>
-            {isDenied
-              ? 'Aktifkan izin kamera pada pengaturan perangkat untuk memindai QR Code presensi, atau gunakan kode manual 6 digit.'
-              : 'LabSync menggunakan kamera perangkat hanya untuk memindai QR Code presensi resmi di laboratorium.'}
+            Aplikasi saat ini berjalan pada build native yang belum memuat modul kamera QR terbaru.
+            Anda tetap dapat melakukan presensi menggunakan Kode 6 Digit dengan validasi GPS, atau
+            buka melalui Expo Go / Development Build terbaru.
           </Text>
 
           <View style={styles.permissionActions}>
-            {canAskAgain ? (
-              <AppButton
-                label="Aktifkan Kamera"
-                icon="camera"
-                variant="primary"
-                fullWidth
-                onPress={() => {
-                  void requestPermission();
-                }}
-              />
-            ) : (
-              <AppButton
-                label="Buka Pengaturan Perangkat"
-                icon="settings-outline"
-                variant="primary"
-                fullWidth
-                onPress={() => {
-                  void Linking.openSettings();
-                }}
-              />
-            )}
-
             <AppButton
               label="Masukkan Kode Manual 6 Digit"
               icon="keypad-outline"
-              variant="secondary"
+              variant="primary"
               fullWidth
               onPress={handleGoManual}
             />
@@ -345,120 +531,22 @@ export default function StudentQrScannerScreen() {
 
   return (
     <View style={styles.scannerRoot}>
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        enableTorch={torchEnabled}
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={handleBarcodeScanned}
+      <NativeCameraViewport
+        cameraMod={cameraMod}
+        torchEnabled={torchEnabled}
+        verifying={verifying}
+        scanError={scanError}
+        scanLineY={scanLineY}
+        topInset={insets.top}
+        bottomInset={insets.bottom}
+        onBack={() => router.back()}
+        onToggleTorch={() => setTorchEnabled((prev) => !prev)}
+        onBarcodeScanned={(res) => {
+          void handleBarcodeScanned(res);
+        }}
+        onGoManual={handleGoManual}
+        onResetScanError={resetScanner}
       />
-
-      {/* Overlay framing */}
-      <View style={[styles.overlayLayer, { paddingTop: Math.max(insets.top, spacing.md) }]}>
-        {/* Top Control Bar */}
-        <View style={styles.topControls}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Kembali"
-            onPress={() => router.back()}
-            style={({ pressed }) => [styles.circleControl, pressed && styles.pressed]}
-          >
-            <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
-          </Pressable>
-
-          <View style={styles.titlePill}>
-            <Ionicons name="scan-outline" size={15} color="#FFFFFF" />
-            <Text style={styles.titlePillText}>Scan QR Presensi</Text>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={torchEnabled ? 'Matikan flash' : 'Nyalakan flash'}
-            onPress={() => setTorchEnabled((prev) => !prev)}
-            style={({ pressed }) => [
-              styles.circleControl,
-              torchEnabled && styles.circleControlActive,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons
-              name={torchEnabled ? 'flash' : 'flash-outline'}
-              size={20}
-              color="#FFFFFF"
-            />
-          </Pressable>
-        </View>
-
-        {/* Center Viewfinder Square */}
-        <View style={styles.centerZone}>
-          <View style={styles.viewfinderBox}>
-            <View style={[styles.corner, styles.cornerTL]} />
-            <View style={[styles.corner, styles.cornerTR]} />
-            <View style={[styles.corner, styles.cornerBL]} />
-            <View style={[styles.corner, styles.cornerBR]} />
-
-            {!verifying && !scanError ? (
-              <Animated.View
-                style={[
-                  styles.scanLine,
-                  { transform: [{ translateY: scanLineY }] },
-                ]}
-              />
-            ) : null}
-          </View>
-
-          <Text style={styles.instructionText}>
-            {verifying
-              ? 'Memeriksa QR & memvalidasi posisi GPS di laboratorium...'
-              : 'Arahkan kamera ke QR Code presensi dari Asprak'}
-          </Text>
-        </View>
-
-        {/* Bottom Drawer: Error or Manual Alternative */}
-        <View
-          style={[
-            styles.bottomPanel,
-            { paddingBottom: Math.max(insets.bottom + spacing.md, spacing.xl) },
-          ]}
-        >
-          {scanError ? (
-            <View style={styles.errorBox}>
-              <View style={styles.errorHeader}>
-                <Ionicons name="alert-circle" size={18} color="#FCA5A5" />
-                <Text style={styles.errorText}>{scanError}</Text>
-              </View>
-              <View style={styles.errorActions}>
-                <AppButton
-                  label="Pindai Ulang"
-                  variant="accent"
-                  size="sm"
-                  icon="refresh-outline"
-                  onPress={resetScanner}
-                  style={styles.flexBtn}
-                />
-                <AppButton
-                  label="Kode Manual"
-                  variant="secondary"
-                  size="sm"
-                  icon="keypad-outline"
-                  onPress={handleGoManual}
-                  style={styles.flexBtn}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleGoManual}
-              style={({ pressed }) => [styles.manualPillBtn, pressed && styles.pressed]}
-            >
-              <Ionicons name="keypad-outline" size={18} color={colors.primary} />
-              <Text style={styles.manualPillText}>Masukkan Kode Presensi 6 Digit</Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-            </Pressable>
-          )}
-        </View>
-      </View>
 
       <QrAttendanceConfirmSheet
         visible={Boolean(verifiedChallenge)}

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import Svg, { Path, Rect } from 'react-native-svg';
 import { colors, radius, shadows } from '../../../styles/theme';
+import { loadSafeSvgModule } from '../../../utils/safeExpoModules';
 
 // Menggunakan core pure-JS `qrcode` agar tidak menarik modul Node (stream/fs/canvas) di React Native Metro
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -27,9 +27,8 @@ interface QrCodeSvgProps {
 }
 
 /**
- * Merender QR Code presensi beresolusi tinggi menggunakan SVG tunggal
- * dengan quiet zone putih yang cukup dan kontras tinggi agar mudah dipindai
- * dari jarak beberapa meter di ruang praktikum.
+ * Merender QR Code presensi beresolusi tinggi menggunakan SVG tunggal (atau fallback grid View murni
+ * bila `react-native-svg` belum terkompilasi pada native binary dev client).
  */
 export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   value,
@@ -39,14 +38,23 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   bgColor = '#FFFFFF',
   style,
 }) => {
-  const { pathData, totalModules } = useMemo(() => {
+  const svgMod = loadSafeSvgModule();
+
+  const { pathData, totalModules, rows } = useMemo(() => {
     const safeValue = value?.trim() || 'labsync://empty';
     const qr = QRCore.create(safeValue, { errorCorrectionLevel: 'M' });
     const count = qr.modules.size;
     const total = count + quietZoneModules * 2;
     const parts: string[] = [];
+    const matrix: boolean[][] = [];
 
     for (let row = 0; row < count; row += 1) {
+      const rowCells: boolean[] = [];
+      for (let col = 0; col < count; col += 1) {
+        rowCells.push(Boolean(qr.modules.get(row, col)));
+      }
+      matrix.push(rowCells);
+
       let col = 0;
       while (col < count) {
         if (qr.modules.get(row, col)) {
@@ -67,8 +75,15 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
     return {
       pathData: parts.join(''),
       totalModules: total,
+      rows: matrix,
     };
   }, [quietZoneModules, value]);
+
+  const SvgComp = svgMod?.default;
+  const RectComp = svgMod?.Rect;
+  const PathComp = svgMod?.Path;
+  const moduleSize = Math.max(2, Math.floor(size / totalModules));
+  const quietPx = quietZoneModules * moduleSize;
 
   return (
     <View
@@ -83,20 +98,44 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
       accessibilityRole="image"
       accessibilityLabel="QR Code Presensi Praktikum"
     >
-      <Svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${totalModules} ${totalModules}`}
-      >
-        <Rect
-          x={0}
-          y={0}
-          width={totalModules}
-          height={totalModules}
-          fill={bgColor}
-        />
-        <Path d={pathData} fill={fgColor} />
-      </Svg>
+      {SvgComp && RectComp && PathComp ? (
+        <SvgComp
+          width={size}
+          height={size}
+          viewBox={`0 0 ${totalModules} ${totalModules}`}
+        >
+          <RectComp
+            x={0}
+            y={0}
+            width={totalModules}
+            height={totalModules}
+            fill={bgColor}
+          />
+          <PathComp d={pathData} fill={fgColor} />
+        </SvgComp>
+      ) : (
+        <View
+          style={{
+            padding: quietPx,
+            backgroundColor: bgColor,
+          }}
+        >
+          {rows.map((cells, rowIdx) => (
+            <View key={rowIdx} style={{ flexDirection: 'row' }}>
+              {cells.map((filled, colIdx) => (
+                <View
+                  key={colIdx}
+                  style={{
+                    width: moduleSize,
+                    height: moduleSize,
+                    backgroundColor: filled ? fgColor : bgColor,
+                  }}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 };
