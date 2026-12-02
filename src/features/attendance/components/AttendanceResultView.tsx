@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { triggerHapticNotification } from '../../../utils/safeExpoModules';
 import { AppButton, AppCard, SuccessCheckmark } from '../../../components/ui';
 import StatusBadge from '../../../components/StatusBadge';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../../styles/theme';
@@ -29,13 +29,7 @@ export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
     .join(' · ');
 
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(
-        isLate
-          ? Haptics.NotificationFeedbackType.Warning
-          : Haptics.NotificationFeedbackType.Success
-      ).catch(() => {});
-    }
+    triggerHapticNotification(isLate ? 'warning' : 'success');
   }, [isLate]);
 
   return (

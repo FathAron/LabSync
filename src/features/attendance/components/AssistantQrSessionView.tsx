@@ -10,9 +10,8 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { copyTextSafely, triggerHapticSelection } from '../../../utils/safeExpoModules';
 import { AppButton, AppCard, SkeletonBlock } from '../../../components/ui';
 import StatusBadge from '../../../components/StatusBadge';
 import AttendanceSummaryModal from '../../assistant/components/AttendanceSummaryModal';
@@ -210,13 +209,15 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 
   const handleCopyCode = async () => {
     if (!challenge?.manualCode) return;
-    await Clipboard.setStringAsync(challenge.manualCode);
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => {});
+    const outcome = await copyTextSafely(challenge.manualCode);
+    triggerHapticSelection();
+    if (outcome === 'clipboard') {
+      setCopiedRecently(true);
+      showToast(`Kode ${challenge.manualCode} disalin ke clipboard.`, 'success');
+      setTimeout(() => setCopiedRecently(false), 2200);
+    } else if (outcome === 'failed') {
+      showToast(`Kode presensi: ${challenge.manualCode}`, 'info');
     }
-    setCopiedRecently(true);
-    showToast(`Kode ${challenge.manualCode} disalin ke clipboard.`, 'success');
-    setTimeout(() => setCopiedRecently(false), 2200);
   };
 
   const handleCloseSession = () => {

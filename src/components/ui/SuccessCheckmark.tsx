@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../styles/theme';
+import { loadSafeSvgModule } from '../../utils/safeExpoModules';
 
 interface SuccessCheckmarkProps {
   size?: number;
@@ -17,6 +18,7 @@ export const SuccessCheckmark: React.FC<SuccessCheckmarkProps> = ({
 
   const fg = tone === 'warning' ? colors.warning : colors.success;
   const bg = tone === 'warning' ? colors.warningSoft : colors.successSoft;
+  const svgMod = loadSafeSvgModule();
 
   useEffect(() => {
     let mounted = true;
@@ -52,6 +54,10 @@ export const SuccessCheckmark: React.FC<SuccessCheckmarkProps> = ({
     };
   }, [opacity, scale]);
 
+  const SvgComp = svgMod?.default;
+  const CircleComp = svgMod?.Circle;
+  const PathComp = svgMod?.Path;
+
   return (
     <Animated.View
       style={[
@@ -67,16 +73,32 @@ export const SuccessCheckmark: React.FC<SuccessCheckmarkProps> = ({
       ]}
     >
       <View style={styles.inner}>
-        <Svg width={size * 0.72} height={size * 0.72} viewBox="0 0 48 48" fill="none">
-          <Circle cx="24" cy="24" r="21" stroke={fg} strokeWidth="2.5" />
-          <Path
-            d="M15.5 24.5L21 30L32.5 18.5"
-            stroke={fg}
-            strokeWidth="3.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
+        {SvgComp && CircleComp && PathComp ? (
+          <SvgComp width={size * 0.72} height={size * 0.72} viewBox="0 0 48 48" fill="none">
+            <CircleComp cx="24" cy="24" r="21" stroke={fg} strokeWidth="2.5" />
+            <PathComp
+              d="M15.5 24.5L21 30L32.5 18.5"
+              stroke={fg}
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </SvgComp>
+        ) : (
+          <View
+            style={{
+              width: size * 0.72,
+              height: size * 0.72,
+              borderRadius: (size * 0.72) / 2,
+              borderWidth: 2.5,
+              borderColor: fg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="checkmark" size={size * 0.42} color={fg} />
+          </View>
+        )}
       </View>
     </Animated.View>
   );
