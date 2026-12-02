@@ -5,9 +5,11 @@ const path = require('path');
 const { URL } = require('url');
 const {
   AttendanceEngineError,
+  closeAttendanceWindow,
   closeSessionWithChallenge,
   createOrRefreshChallenge,
   createRateLimiter,
+  getChallengeStatus,
   submitAttendance,
   verifyAttendanceChallenge,
 } = require('./attendanceEngine');
@@ -210,15 +212,25 @@ const createAttendanceRequestHandler = ({
         const sessionId = decodeURIComponent(
           pathname.slice('/api/attendance/challenge/'.length)
         ).trim();
-        const result = await createOrRefreshChallenge({
-          db,
-          uid,
-          sessionId,
-          startSession: false,
-          forceRefreshQr: urlObj.searchParams.get('refreshQr') === 'true',
-          regenerateManualCode: urlObj.searchParams.get('regenCode') === 'true',
-          nowMs,
-        });
+        const refreshQr = urlObj.searchParams.get('refreshQr') === 'true';
+        const regenCode = urlObj.searchParams.get('regenCode') === 'true';
+        const result =
+          refreshQr || regenCode
+            ? await createOrRefreshChallenge({
+                db,
+                uid,
+                sessionId,
+                startSession: false,
+                forceRefreshQr: refreshQr,
+                regenerateManualCode: regenCode,
+                nowMs,
+              })
+            : await getChallengeStatus({
+                db,
+                uid,
+                sessionId,
+                nowMs,
+              });
         sendJson(res, 200, { ok: true, data: result });
         return true;
       }
@@ -236,6 +248,22 @@ const createAttendanceRequestHandler = ({
           nowMs,
         });
         sendJson(res, 200, { ok: true, data: result });
+        return true;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/attendance/challenge/close') {
+        const body = await readJsonBody(req);
+        const result = await closeAttendanceWindow({
+          db,
+          uid,
+          sessionId: body.sessionId,
+          nowMs,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          message: 'Presensi sesi berhasil dikunci. Mahasiswa tidak dapat absen sampai dibuka kembali.',
+          data: result,
+        });
         return true;
       }
 

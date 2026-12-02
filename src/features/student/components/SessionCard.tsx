@@ -6,6 +6,7 @@ import type { AttendanceInfo, SessionInfo } from '../types';
 import {
   SESSION_STATUS,
   STATUS_META,
+  canStudentAttendSession,
   formatDateID,
   formatTimeRange,
   formatTimeWIB,
@@ -42,7 +43,17 @@ const SessionCard = ({
   onPressManualCode,
 }: Props) => {
   const meta = STATUS_META[session.status];
-  const canAttend = session.status === SESSION_STATUS.ACTIVE && !attended;
+  const canAttend = canStudentAttendSession(session, attended);
+  const waitingAttendanceOpen =
+    session.status === SESSION_STATUS.ACTIVE &&
+    session.attendanceOpen !== true &&
+    !attended;
+  const blockedDescription = waitingAttendanceOpen
+    ? 'Sesi berlangsung, namun presensi (QR & kode 6 digit) belum dibuka oleh Asprak.'
+    : meta.description;
+  const blockedButtonLabel = waitingAttendanceOpen
+    ? 'Menunggu QR / Kode Dibuka'
+    : meta.buttonLabel;
 
   const subtitle = [session.moduleCode, session.moduleTitle]
     .filter(Boolean)
@@ -120,12 +131,12 @@ const SessionCard = ({
       ) : (
         <View style={styles.actionContainer}>
           {!canAttend ? (
-            <Text style={styles.note}>{meta.description}</Text>
+            <Text style={styles.note}>{blockedDescription}</Text>
           ) : null}
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={canAttend ? 'Catat Presensi (Scan QR)' : meta.buttonLabel}
+            accessibilityLabel={canAttend ? 'Catat Presensi (Scan QR)' : blockedButtonLabel}
             accessibilityState={{ disabled: !canAttend }}
             disabled={!canAttend}
             onPress={() => {
@@ -151,7 +162,7 @@ const SessionCard = ({
                 !canAttend && styles.buttonTextDisabled,
               ]}
             >
-              {canAttend ? 'Catat Presensi (Scan QR)' : meta.buttonLabel}
+              {canAttend ? 'Catat Presensi (Scan QR)' : blockedButtonLabel}
             </Text>
           </Pressable>
 

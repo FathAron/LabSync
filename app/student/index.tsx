@@ -113,11 +113,29 @@ export default function StudentDashboardScreen() {
     [mySessions]
   );
 
+  const openAttendanceSessions = useMemo(
+    () => liveSessions.filter((s) => s.attendanceOpen === true),
+    [liveSessions]
+  );
+
+  const primaryOpenAttendanceSession = useMemo(
+    () =>
+      openAttendanceSessions.find((s) => !isAttended(s.id)) ??
+      openAttendanceSessions[0] ??
+      null,
+    [isAttended, openAttendanceSessions]
+  );
+
   const primaryActiveSession = useMemo(
     () =>
-      liveSessions.find((s) => !isAttended(s.id)) ?? liveSessions[0] ?? null,
-    [isAttended, liveSessions]
+      primaryOpenAttendanceSession ??
+      liveSessions.find((s) => !isAttended(s.id)) ??
+      liveSessions[0] ??
+      null,
+    [isAttended, liveSessions, primaryOpenAttendanceSession]
   );
+
+  const canUseHeroAttendance = Boolean(primaryOpenAttendanceSession);
 
   const nextUpcomingSession = useMemo(
     () => mySessions.find((s) => s.status === SESSION_STATUS.PENDING) ?? null,
@@ -200,23 +218,27 @@ export default function StudentDashboardScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* HERO ATTENDANCE ACTION CARD */}
-        <AppCard padding="lg" highlighted={Boolean(primaryActiveSession)} style={styles.heroCard}>
+        <AppCard padding="lg" highlighted={canUseHeroAttendance} style={styles.heroCard}>
           <View style={styles.heroTopRow}>
             <View style={styles.heroHeaderInfo}>
               <Text style={styles.heroOverline}>PRESENSI PRAKTIKUM</Text>
               <Text style={styles.heroTitle}>
-                {primaryActiveSession
+                {primaryOpenAttendanceSession
+                  ? primaryOpenAttendanceSession.courseName
+                  : primaryActiveSession
                   ? primaryActiveSession.courseName
                   : nextUpcomingSession
                   ? `Berikutnya: ${nextUpcomingSession.courseName}`
                   : 'Belum Ada Sesi Dibuka'}
               </Text>
               <Text style={styles.heroMeta} numberOfLines={2}>
-                {primaryActiveSession
-                  ? `${primaryActiveSession.moduleCode} · ${primaryActiveSession.room} · Asprak ${primaryActiveSession.assistantName}`
+                {primaryOpenAttendanceSession
+                  ? `${primaryOpenAttendanceSession.moduleCode} · ${primaryOpenAttendanceSession.room} · Asprak ${primaryOpenAttendanceSession.assistantName}`
+                  : primaryActiveSession
+                  ? `Sesi berlangsung · Menunggu Asprak ${primaryActiveSession.assistantName} membuka QR / Kode Presensi.`
                   : nextUpcomingSession
                   ? `${nextUpcomingSession.moduleCode} · ${nextUpcomingSession.startTime} WIB · ${nextUpcomingSession.room}`
-                  : 'Pindai QR Code atau masukkan kode 6 digit ketika sesi dimulai oleh Asprak.'}
+                  : 'Pindai QR Code atau masukkan kode 6 digit setelah Asprak membuka presensi.'}
               </Text>
             </View>
 
@@ -229,11 +251,24 @@ export default function StudentDashboardScreen() {
 
           <View style={styles.heroActions}>
             <AppButton
-              label="SCAN QR PRESENSI"
-              variant="accent"
+              label={
+                canUseHeroAttendance
+                  ? 'SCAN QR PRESENSI'
+                  : primaryActiveSession
+                  ? 'MENUNGGU ASPRAK BUKA QR'
+                  : 'SCAN QR BELUM DIBUKA'
+              }
+              variant={canUseHeroAttendance ? 'accent' : 'secondary'}
               size="lg"
-              icon="qr-code-outline"
-              onPress={() => openQrScanner(primaryActiveSession ? String(primaryActiveSession.id) : undefined)}
+              icon={canUseHeroAttendance ? 'qr-code-outline' : 'lock-closed-outline'}
+              disabled={!canUseHeroAttendance}
+              onPress={() =>
+                openQrScanner(
+                  primaryOpenAttendanceSession
+                    ? String(primaryOpenAttendanceSession.id)
+                    : undefined
+                )
+              }
               fullWidth
             />
             <AppButton
@@ -241,7 +276,14 @@ export default function StudentDashboardScreen() {
               variant="secondary"
               size="md"
               icon="keypad-outline"
-              onPress={() => openManualEntry(primaryActiveSession ? String(primaryActiveSession.id) : undefined)}
+              disabled={!canUseHeroAttendance}
+              onPress={() =>
+                openManualEntry(
+                  primaryOpenAttendanceSession
+                    ? String(primaryOpenAttendanceSession.id)
+                    : undefined
+                )
+              }
               fullWidth
             />
           </View>

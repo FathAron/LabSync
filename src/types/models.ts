@@ -120,6 +120,7 @@ export interface Session {
   assistantName: string;
   totalStudents: number;
   status: SessionStatus;
+  attendanceOpen?: boolean;
   openedAt: string | null; // 'HH:mm WIB' atau null
   closedAt: string | null; // 'HH:mm WIB' atau null
   notes: string;
@@ -382,6 +383,7 @@ export interface AttendanceChallengeSessionSummary {
   time: string;
   totalStudents: number;
   status: SessionStatus;
+  attendanceOpen?: boolean;
   openedAt: string | null;
   closedAt: string | null;
   gracePeriodMinutes: number;
@@ -412,6 +414,7 @@ export interface AttendanceMonitoringSummary {
 
 export interface AttendanceChallengePayload {
   sessionId: string;
+  attendanceOpen?: boolean;
   qrPayload: string;
   qrExpiresAt: string;
   qrTtlSeconds: number;
@@ -420,6 +423,23 @@ export interface AttendanceChallengePayload {
   manualExpiresAt: string;
   manualTtlSeconds: number;
   manualDurationSeconds: number;
+  serverNow: string;
+  session: AttendanceChallengeSessionSummary;
+  monitoring: AttendanceMonitoringSummary;
+}
+
+export interface AttendanceChallengeStatusPayload {
+  sessionId: string;
+  attendanceOpen: boolean;
+  qrPayload?: string;
+  qrExpiresAt?: string;
+  qrTtlSeconds?: number;
+  qrDurationSeconds?: number;
+  manualCode?: string;
+  manualExpiresAt?: string;
+  manualTtlSeconds?: number;
+  manualDurationSeconds?: number;
+  challenge?: null;
   serverNow: string;
   session: AttendanceChallengeSessionSummary;
   monitoring: AttendanceMonitoringSummary;

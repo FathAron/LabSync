@@ -307,9 +307,61 @@ const sanitizeSessionSummary = (sessionId, sessionData, labData) => ({
   time: String(sessionData.time || ''),
   totalStudents: Number(sessionData.totalStudents || 0),
   status: String(sessionData.status || 'PENDING').toUpperCase(),
+  attendanceOpen: sessionData.attendanceOpen === true,
   openedAt: sessionData.openedAt || null,
   closedAt: sessionData.closedAt || null,
   gracePeriodMinutes: resolveEffectivePolicy(sessionData, labData).gracePeriodMinutes,
+});
+
+const assertSessionAllowsAttendance = (sessionData) => {
+  const status = String(sessionData?.status || 'PENDING').toUpperCase();
+  if (status === 'CLOSED') {
+    throw new AttendanceEngineError(
+      409,
+      'SESSION_CLOSED',
+      'Sesi praktikum telah ditutup. Presensi tidak lagi diterima.'
+    );
+  }
+  if (status !== 'ACTIVE') {
+    throw new AttendanceEngineError(
+      409,
+      'SESSION_NOT_ACTIVE',
+      'Sesi praktikum belum aktif. Tunggu Asprak membuka sesi.'
+    );
+  }
+  if (sessionData?.attendanceOpen !== true) {
+    throw new AttendanceEngineError(
+      409,
+      'ATTENDANCE_NOT_OPEN',
+      'Presensi belum dibuka oleh Asprak. Tunggu hingga Asprak membuka QR Code atau kode presensi.'
+    );
+  }
+};
+
+const formatChallengePayload = ({
+  sessionId,
+  challenge,
+  sessionData,
+  labData,
+  monitoring,
+  nowMs,
+}) => ({
+  sessionId,
+  attendanceOpen: sessionData?.attendanceOpen === true && challenge?.status === 'ACTIVE',
+  qrPayload: buildQrPayload(sessionId, challenge.qrToken),
+  qrExpiresAt: challenge.qrExpiresAt,
+  qrTtlSeconds: Math.max(0, Math.ceil((challenge.qrExpiresAtMs - nowMs) / 1000)),
+  qrDurationSeconds: Math.round(QR_TTL_MS / 1000),
+  manualCode: challenge.manualCode,
+  manualExpiresAt: challenge.manualExpiresAt,
+  manualTtlSeconds: Math.max(
+    0,
+    Math.ceil((challenge.manualExpiresAtMs - nowMs) / 1000)
+  ),
+  manualDurationSeconds: Math.round(MANUAL_CODE_TTL_MS / 1000),
+  serverNow: new Date(nowMs).toISOString(),
+  session: sanitizeSessionSummary(sessionId, sessionData, labData),
+  monitoring,
 });
 
 const buildMonitoringSummary = async ({ db, sessionId, sessionData }) => {
@@ -461,7 +513,7 @@ const createOrRefreshChallenge = async ({
         throw new AttendanceEngineError(
           409,
           'SESSION_NOT_ACTIVE',
-          'Sesi praktikum belum dimulai. Klik "Mulai Praktikum" untuk mengaktifkan sesi dan QR.'
+          'Sesi praktikum belum dimulai. Klik "Buka Sesi" terlebih dahulu sebelum membuka presensi.'
         );
       }
 
@@ -469,13 +521,27 @@ const createOrRefreshChallenge = async ({
       updatedSessionData = {
         ...sessionData,
         status: 'ACTIVE',
+        attendanceOpen: true,
         openedAt,
         updatedAt: nowIso,
         lastActivityAt: nowIso,
       };
       tx.update(sessionRef, {
         status: 'ACTIVE',
+        attendanceOpen: true,
         openedAt,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      });
+    } else if (sessionData.attendanceOpen !== true) {
+      updatedSessionData = {
+        ...sessionData,
+        attendanceOpen: true,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      };
+      tx.update(sessionRef, {
+        attendanceOpen: true,
         updatedAt: nowIso,
         lastActivityAt: nowIso,
       });
@@ -557,22 +623,179 @@ const createOrRefreshChallenge = async ({
     sessionData: txResult.sessionData,
   });
 
+  return formatChallengePayload({
+    sessionId: cleanSessionId,
+    challenge: txResult.challenge,
+    sessionData: txResult.sessionData,
+    labData: txResult.labData,
+    monitoring,
+    nowMs,
+  });
+};
+
+const getChallengeStatus = async ({
+  db,
+  uid,
+  sessionId,
+  nowMs = Date.now(),
+}) => {
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanSessionId) {
+    throw new AttendanceEngineError(400, 'VALIDATION_ERROR', 'ID sesi praktikum wajib disertakan.');
+  }
+
+  const [userSnap, sessionSnap, challengeSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    db.collection('sessions').doc(cleanSessionId).get(),
+    db.collection('attendanceChallenges').doc(cleanSessionId).get(),
+  ]);
+
+  if (!userSnap.exists) {
+    throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+  }
+  if (!sessionSnap.exists) {
+    throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+  }
+
+  const userData = userSnap.data() || {};
+  const sessionData = sessionSnap.data() || {};
+
+  let labData = null;
+  const labId = String(sessionData.laboratoryId || '').trim();
+  if (labId) {
+    const labSnap = await db.collection('laboratories').doc(labId).get();
+    if (labSnap.exists) labData = labSnap.data() || null;
+  }
+
+  if (!resolveAssistantAuthorization(uid, userData, sessionData, labData)) {
+    throw new AttendanceEngineError(
+      403,
+      'FORBIDDEN',
+      'Hanya asisten yang ditugaskan pada sesi atau laboratorium ini yang dapat melihat status presensi.'
+    );
+  }
+
+  const monitoring = await buildMonitoringSummary({
+    db,
+    sessionId: cleanSessionId,
+    sessionData,
+  });
+
+  const challengeData = challengeSnap.exists ? challengeSnap.data() || {} : null;
+  const isAttendanceOpen =
+    String(sessionData.status || '').toUpperCase() === 'ACTIVE' &&
+    sessionData.attendanceOpen === true &&
+    challengeData?.status === 'ACTIVE';
+
+  if (isAttendanceOpen && challengeData) {
+    return formatChallengePayload({
+      sessionId: cleanSessionId,
+      challenge: challengeData,
+      sessionData,
+      labData,
+      monitoring,
+      nowMs,
+    });
+  }
+
   return {
     sessionId: cleanSessionId,
-    qrPayload: buildQrPayload(cleanSessionId, txResult.challenge.qrToken),
-    qrExpiresAt: txResult.challenge.qrExpiresAt,
-    qrTtlSeconds: Math.max(0, Math.ceil((txResult.challenge.qrExpiresAtMs - nowMs) / 1000)),
-    qrDurationSeconds: Math.round(QR_TTL_MS / 1000),
-    manualCode: txResult.challenge.manualCode,
-    manualExpiresAt: txResult.challenge.manualExpiresAt,
-    manualTtlSeconds: Math.max(
-      0,
-      Math.ceil((txResult.challenge.manualExpiresAtMs - nowMs) / 1000)
-    ),
-    manualDurationSeconds: Math.round(MANUAL_CODE_TTL_MS / 1000),
+    attendanceOpen: false,
+    challenge: null,
     serverNow: new Date(nowMs).toISOString(),
+    session: sanitizeSessionSummary(cleanSessionId, sessionData, labData),
+    monitoring,
+  };
+};
+
+const closeAttendanceWindow = async ({
+  db,
+  uid,
+  sessionId,
+  nowMs = Date.now(),
+}) => {
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanSessionId) {
+    throw new AttendanceEngineError(400, 'VALIDATION_ERROR', 'ID sesi praktikum wajib diisi.');
+  }
+
+  const userRef = db.collection('users').doc(uid);
+  const sessionRef = db.collection('sessions').doc(cleanSessionId);
+  const challengeRef = db.collection('attendanceChallenges').doc(cleanSessionId);
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const [userSnap, sessionSnap, challengeSnap] = await Promise.all([
+      tx.get(userRef),
+      tx.get(sessionRef),
+      tx.get(challengeRef),
+    ]);
+
+    if (!userSnap.exists) {
+      throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+    }
+    if (!sessionSnap.exists) {
+      throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+    }
+
+    const userData = userSnap.data() || {};
+    const sessionData = sessionSnap.data() || {};
+
+    let labData = null;
+    const labId = String(sessionData.laboratoryId || '').trim();
+    if (labId) {
+      const labSnap = await tx.get(db.collection('laboratories').doc(labId));
+      if (labSnap.exists) labData = labSnap.data() || null;
+    }
+
+    if (!resolveAssistantAuthorization(uid, userData, sessionData, labData)) {
+      throw new AttendanceEngineError(
+        403,
+        'FORBIDDEN',
+        'Anda tidak memiliki izin untuk menutup presensi sesi ini.'
+      );
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    const updatedSession = {
+      ...sessionData,
+      attendanceOpen: false,
+      updatedAt: nowIso,
+      lastActivityAt: nowIso,
+    };
+
+    tx.update(sessionRef, {
+      attendanceOpen: false,
+      updatedAt: nowIso,
+      lastActivityAt: nowIso,
+    });
+
+    if (challengeSnap.exists) {
+      tx.update(challengeRef, {
+        status: 'PAUSED',
+        qrExpiresAtMs: nowMs,
+        previousQrToken: null,
+        previousQrExpiresAtMs: 0,
+        manualExpiresAtMs: nowMs,
+        pausedAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    return { sessionData: updatedSession, labData };
+  });
+
+  const monitoring = await buildMonitoringSummary({
+    db,
+    sessionId: cleanSessionId,
+    sessionData: txResult.sessionData,
+  });
+
+  return {
+    sessionId: cleanSessionId,
+    attendanceOpen: false,
     session: sanitizeSessionSummary(cleanSessionId, txResult.sessionData, txResult.labData),
     monitoring,
+    serverNow: new Date(nowMs).toISOString(),
   };
 };
 
@@ -629,7 +852,14 @@ const closeSessionWithChallenge = async ({
     if (String(sessionData.status || '').toUpperCase() === 'ACTIVE') {
       tx.update(sessionRef, {
         status: 'CLOSED',
+        attendanceOpen: false,
         closedAt,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      });
+    } else if (sessionData.attendanceOpen === true) {
+      tx.update(sessionRef, {
+        attendanceOpen: false,
         updatedAt: nowIso,
         lastActivityAt: nowIso,
       });
@@ -786,6 +1016,13 @@ const resolveTargetChallengeAndValidate = async ({
   }
 
   // Periksa status challenge & verifikasi kredensial
+  if (challengeData.status === 'PAUSED') {
+    throw new AttendanceEngineError(
+      409,
+      'ATTENDANCE_NOT_OPEN',
+      'Presensi sedang ditutup oleh Asprak. Tunggu hingga Asprak membuka QR Code atau kode presensi.'
+    );
+  }
   if (challengeData.status !== 'ACTIVE') {
     throw new AttendanceEngineError(
       409,
@@ -1103,22 +1340,7 @@ const verifyAttendanceChallenge = async ({
     throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
   }
   const sessionData = sessionSnap.data() || {};
-
-  const status = String(sessionData.status || 'PENDING').toUpperCase();
-  if (status === 'CLOSED') {
-    throw new AttendanceEngineError(
-      409,
-      'SESSION_CLOSED',
-      'Sesi praktikum telah ditutup. Presensi tidak lagi diterima.'
-    );
-  }
-  if (status !== 'ACTIVE') {
-    throw new AttendanceEngineError(
-      409,
-      'SESSION_NOT_ACTIVE',
-      'Sesi praktikum belum aktif. Tunggu Asprak memulai sesi.'
-    );
-  }
+  assertSessionAllowsAttendance(sessionData);
 
   let labData = null;
   if (sessionData.laboratoryId) {
@@ -1318,14 +1540,7 @@ const submitAttendance = async ({
       throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
     }
     const sessionData = sessionSnap.data() || {};
-
-    if (String(sessionData.status || '').toUpperCase() !== 'ACTIVE') {
-      throw new AttendanceEngineError(
-        409,
-        'SESSION_CLOSED',
-        'Sesi praktikum tidak dalam status aktif atau sudah ditutup.'
-      );
-    }
+    assertSessionAllowsAttendance(sessionData);
 
     if (!challengeSnap.exists || challengeSnap.get('status') !== 'ACTIVE') {
       throw new AttendanceEngineError(
@@ -1537,7 +1752,9 @@ module.exports = {
   resolveStudentEligibility,
   sanitizeSessionSummary,
   buildMonitoringSummary,
+  getChallengeStatus,
   createOrRefreshChallenge,
+  closeAttendanceWindow,
   closeSessionWithChallenge,
   verifyAttendanceChallenge,
   submitAttendance,

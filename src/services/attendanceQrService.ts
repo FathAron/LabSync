@@ -11,6 +11,7 @@ import type {
   ApiErrorCode,
   ApiResponse,
   AttendanceChallengePayload,
+  AttendanceChallengeStatusPayload,
   AttendanceGeofenceSummary,
   AttendanceLocationPayload,
   AttendanceSubmitResult,
@@ -55,7 +56,11 @@ const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode =>
   }
   if (status === 409) {
     if (upper === 'ALREADY_ATTENDED') return 'ALREADY_EXISTS';
-    if (upper === 'SESSION_CLOSED' || upper === 'SESSION_NOT_ACTIVE') {
+    if (
+      upper === 'SESSION_CLOSED' ||
+      upper === 'SESSION_NOT_ACTIVE' ||
+      upper === 'ATTENDANCE_NOT_OPEN'
+    ) {
       return 'SESSION_NOT_ACTIVE';
     }
     return 'CONFLICT';
@@ -266,6 +271,17 @@ async function callAttendanceApi<T>(
   };
 }
 
+export const fetchSessionAttendanceStatus = async (
+  sessionId: string
+): Promise<ApiResponse<AttendanceChallengeStatusPayload>> => {
+  return callAttendanceApi<AttendanceChallengeStatusPayload>(
+    `/api/attendance/challenge/${encodeURIComponent(sessionId)}`,
+    {
+      method: 'GET',
+    }
+  );
+};
+
 export const requestSessionAttendanceChallenge = async (params: {
   sessionId: string;
   startSession?: boolean;
@@ -282,6 +298,15 @@ export const requestSessionAttendanceChallenge = async (params: {
       regenerateManualCode: Boolean(params.regenerateManualCode),
       invalidatePreviousQr: Boolean(params.invalidatePreviousQr),
     },
+  });
+};
+
+export const closeSessionAttendanceWindow = async (
+  sessionId: string
+): Promise<ApiResponse<{ sessionId: string; attendanceOpen: false }>> => {
+  return callAttendanceApi('/api/attendance/challenge/close', {
+    method: 'POST',
+    body: { sessionId },
   });
 };
 

@@ -18,6 +18,7 @@ export interface StudentInfo {
 export interface SessionInfo {
   id: Id;
   status: SessionStatus;
+  attendanceOpen?: boolean;
   courseName: string;
   moduleCode: string;
   moduleTitle: string;

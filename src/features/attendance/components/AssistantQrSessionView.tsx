@@ -18,6 +18,8 @@ import AttendanceSummaryModal from '../../assistant/components/AttendanceSummary
 import { QrCodeSvg } from './QrCodeSvg';
 import {
   closeSessionAttendanceChallenge,
+  closeSessionAttendanceWindow,
+  fetchSessionAttendanceStatus,
   requestSessionAttendanceChallenge,
 } from '../../../services/attendanceQrService';
 import { useApp } from '../../../context/AppContext';
@@ -25,12 +27,13 @@ import { usePracticum } from '../../../hooks/usePracticum';
 import { useLeave } from '../../../hooks/useLeave';
 import type {
   AttendanceChallengePayload,
+  AttendanceChallengeSessionSummary,
   AttendanceRecord,
   LeaveRequest,
   Session,
 } from '../../../types/models';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../../styles/theme';
-import { formatSessionDate } from '../../../utils/dateUtils';
+import { formatSessionDate, getJakartaTodayString } from '../../../utils/dateUtils';
 import { formatDisplayClass, isClassMatching } from '../../../utils/classUtils';
 
 interface AssistantQrSessionViewProps {
@@ -74,7 +77,11 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   );
 
   const [challenge, setChallenge] = useState<AttendanceChallengePayload | null>(null);
+  const [statusSession, setStatusSession] =
+    useState<AttendanceChallengeSessionSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [openingAttendance, setOpeningAttendance] = useState(false);
+  const [lockingAttendance, setLockingAttendance] = useState(false);
   const [refreshingQr, setRefreshingQr] = useState(false);
   const [regeneratingCode, setRegeneratingCode] = useState(false);
   const [closingSession, setClosingSession] = useState(false);
@@ -134,37 +141,113 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     [sessionId]
   );
 
-  // Initial load: bila sesi belum ACTIVE di Firestore lokal, minta backend startSession -> ACTIVE + terbitkan QR
+  const loadChallengeStatus = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetchSessionAttendanceStatus(sessionId);
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || 'Gagal memeriksa status presensi sesi.');
+        return;
+      }
+
+      const serverMs = Date.parse(res.data.serverNow);
+      if (!Number.isNaN(serverMs)) {
+        setServerOffsetMs(serverMs - Date.now());
+      }
+      setStatusSession(res.data.session);
+
+      if (res.data.attendanceOpen && res.data.qrPayload && res.data.manualCode) {
+        setChallenge(res.data as AttendanceChallengePayload);
+      } else {
+        setChallenge(null);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionId]);
+
+  // Initial load: hanya cek status sesi & QR aktif tanpa otomatis membuka presensi mahasiswa
   useEffect(() => {
     let active = true;
-    const shouldStart = liveSession?.status !== 'ACTIVE';
 
-    const loadInitial = async () => {
-      const res = await requestSessionAttendanceChallenge({
-        sessionId,
-        startSession: shouldStart,
-      });
-      if (!active) return;
+    const initChallengeStatus = async () => {
+      try {
+        const res = await fetchSessionAttendanceStatus(sessionId);
+        if (!active) return;
 
-      if (!res.ok || !res.data) {
-        setErrorMsg(res.message || 'Gagal memuat QR presensi.');
-      } else {
-        setErrorMsg(null);
+        if (!res.ok || !res.data) {
+          setErrorMsg(res.message || 'Gagal memeriksa status presensi sesi.');
+          return;
+        }
+
         const serverMs = Date.parse(res.data.serverNow);
         if (!Number.isNaN(serverMs)) {
           setServerOffsetMs(serverMs - Date.now());
         }
-        setChallenge(res.data);
+        setStatusSession(res.data.session);
+
+        if (res.data.attendanceOpen && res.data.qrPayload && res.data.manualCode) {
+          setChallenge(res.data as AttendanceChallengePayload);
+        } else {
+          setChallenge(null);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     };
 
-    void loadInitial();
+    void initChallengeStatus();
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  const handleOpenAttendance = useCallback(async () => {
+    if (openingAttendance) return;
+    setOpeningAttendance(true);
+    setErrorMsg(null);
+    try {
+      const res = await requestSessionAttendanceChallenge({
+        sessionId,
+        startSession: (liveSession?.status ?? statusSession?.status) !== 'ACTIVE',
+      });
+      if (!res.ok || !res.data) {
+        setErrorMsg(res.message || 'Gagal membuka presensi & menerbitkan QR.');
+        showToast(res.message || 'Gagal membuka presensi.', 'error');
+        return;
+      }
+      const serverMs = Date.parse(res.data.serverNow);
+      if (!Number.isNaN(serverMs)) {
+        setServerOffsetMs(serverMs - Date.now());
+      }
+      setStatusSession(res.data.session);
+      setChallenge(res.data);
+      showToast('Presensi dibuka! QR Code dan kode 6 digit aktif.', 'success');
+    } finally {
+      setOpeningAttendance(false);
+    }
+  }, [liveSession?.status, openingAttendance, sessionId, showToast, statusSession?.status]);
+
+  const handleLockAttendance = useCallback(async () => {
+    if (lockingAttendance) return;
+    setLockingAttendance(true);
+    try {
+      const res = await closeSessionAttendanceWindow(sessionId);
+      if (!res.ok) {
+        showToast(res.message || 'Gagal mengunci presensi sesi.', 'error');
+        return;
+      }
+      setChallenge(null);
+      setStatusSession((prev) => (prev ? { ...prev, attendanceOpen: false } : prev));
+      showToast(
+        'Presensi dikunci. Mahasiswa tidak dapat absen hingga presensi dibuka kembali.',
+        'success'
+      );
+    } finally {
+      setLockingAttendance(false);
+    }
+  }, [lockingAttendance, sessionId, showToast]);
 
   // 1-second timer for live QR & manual code countdown + auto-rotation
   useEffect(() => {
@@ -189,6 +272,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     if (!challenge || loading) return;
     const effectiveStatus = liveSession?.status || challenge.session.status;
     if (effectiveStatus !== 'ACTIVE') return;
+    if (liveSession && liveSession.attendanceOpen === false) return;
 
     if ((qrRemainingSec <= 1 || manualRemainingSec <= 1) && !autoRefreshingRef.current) {
       autoRefreshingRef.current = true;
@@ -201,7 +285,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   }, [
     challenge,
     fetchChallenge,
-    liveSession?.status,
+    liveSession,
     loading,
     manualRemainingSec,
     qrRemainingSec,
@@ -344,9 +428,14 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     [liveAttendees]
   );
 
-  const sessionInfo = liveSession || challenge?.session;
-  const sessionStatus = liveSession?.status || challenge?.session.status || 'ACTIVE';
+  const sessionInfo = liveSession || challenge?.session || statusSession;
+  const sessionStatus =
+    liveSession?.status || challenge?.session.status || statusSession?.status || 'ACTIVE';
   const isClosed = sessionStatus === 'CLOSED';
+  const todayJakarta = getJakartaTodayString();
+  const isScheduledDifferentDay = Boolean(
+    sessionInfo?.date && String(sessionInfo.date).trim() && String(sessionInfo.date).trim() !== todayJakarta
+  );
   const displayQrProgress =
     challenge && challenge.qrDurationSeconds > 0
       ? Math.min(100, Math.max(0, (qrRemainingSec / challenge.qrDurationSeconds) * 100))
@@ -423,26 +512,36 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
                   <Text style={styles.unavailableTitle}>
                     {challenge
                       ? 'Pembaruan QR Mengalami Kendala'
-                      : 'Presensi Belum Tersedia — QR & Kode Manual Belum Diterbitkan'}
+                      : 'Gagal Menghubungi Server Presensi'}
                   </Text>
                   <Text style={styles.errorText}>{errorMsg}</Text>
                 </View>
               </View>
               <AppButton
-                label="Coba Muat Ulang QR"
+                label="Coba Muat Ulang Status"
                 variant="secondary"
                 size="sm"
                 icon="refresh-outline"
                 loading={loading}
                 onPress={() => {
-                  void fetchChallenge({ startSession: liveSession?.status !== 'ACTIVE' });
+                  if (challenge) {
+                    void fetchChallenge({ forceRefreshQr: true });
+                  } else {
+                    void loadChallengeStatus();
+                  }
                 }}
               />
             </AppCard>
           ) : null}
 
-          {/* Main Grid: hanya tampil saat loading awal atau QR/kode manual benar-benar sudah diterbitkan */}
-          {!isClosed && (loading || Boolean(challenge)) ? (
+          {/* Main Grid / Pre-open Gate */}
+          {!isClosed && (loading && !challenge) ? (
+            <AppCard padding="lg" style={styles.gateCard}>
+              <View style={styles.skeletonCenter}>
+                <SkeletonBlock width={qrSize} height={qrSize} borderRadius={radius.lg} />
+              </View>
+            </AppCard>
+          ) : !isClosed && Boolean(challenge) ? (
             <View style={[styles.qrGrid, width >= 780 && styles.qrGridWide]}>
               {/* QR Code Projection Card */}
               <AppCard padding="lg" style={[styles.qrCard, width >= 780 && styles.flexCol]}>
@@ -551,7 +650,42 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
                 </View>
               </AppCard>
             </View>
-          ) : (
+          ) : !isClosed && !errorMsg ? (
+            <AppCard padding="lg" style={styles.gateCard}>
+              <View style={styles.gateIconCircle}>
+                <Ionicons name="lock-closed-outline" size={26} color={colors.warningDark} />
+              </View>
+              <Text style={styles.gateTitle}>Presensi Mahasiswa Belum Dibuka</Text>
+              <Text style={styles.gateSubtitle}>
+                {sessionStatus === 'ACTIVE'
+                  ? 'Sesi praktikum sudah aktif (Berlangsung), tetapi mahasiswa belum bisa scan QR atau memasukkan kode 6 digit sebelum Anda membukanya.'
+                  : 'Sesi praktikum masih berstatus Belum Dibuka. Anda dapat langsung memulai sesi dan membuka presensi dari sini.'}
+              </Text>
+
+              {isScheduledDifferentDay && sessionInfo ? (
+                <View style={styles.dateWarningBanner}>
+                  <Ionicons name="calendar-outline" size={16} color={colors.warningDark} />
+                  <Text style={styles.dateWarningText}>
+                    Jadwal sesi tercatat untuk {formatSessionDate(sessionInfo.date)}, sedangkan hari ini {formatSessionDate(todayJakarta)} (WIB). Pastikan Anda memang ingin membuka presensi sekarang.
+                  </Text>
+                </View>
+              ) : null}
+
+              <AppButton
+                label={
+                  openingAttendance
+                    ? 'Membuka Presensi...'
+                    : 'Buka Presensi (Terbitkan QR & Kode)'
+                }
+                variant="accent"
+                size="lg"
+                icon="qr-code-outline"
+                loading={openingAttendance}
+                fullWidth
+                onPress={handleOpenAttendance}
+              />
+            </AppCard>
+          ) : isClosed ? (
             <AppCard padding="lg" style={styles.closedNoticeCard}>
               <Ionicons name="lock-closed" size={24} color={colors.textMuted} />
               <Text style={styles.closedTitle}>Sesi Praktikum Telah Ditutup</Text>
@@ -559,7 +693,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
                 Seluruh QR Code dan kode presensi manual untuk sesi ini sudah dinonaktifkan.
               </Text>
             </AppCard>
-          )}
+          ) : null}
 
           {/* Real-Time Monitoring Card */}
           <AppCard padding="md" style={styles.monitoringCard}>
@@ -678,6 +812,16 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 
           {/* Session Actions Footer */}
           <View style={styles.footerActions}>
+            {!isClosed && Boolean(challenge) ? (
+              <AppButton
+                label={lockingAttendance ? 'Mengunci Presensi...' : 'Kunci / Tutup Presensi'}
+                variant="secondary"
+                icon="pause-circle-outline"
+                loading={lockingAttendance}
+                fullWidth
+                onPress={handleLockAttendance}
+              />
+            ) : null}
             {!isClosed ? (
               <AppButton
                 label={closingSession ? 'Menutup Sesi...' : 'Tutup Sesi Praktikum'}
@@ -963,6 +1107,47 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     lineHeight: 16,
   },
+  gateCard: {
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  gateIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.warningSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gateTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  gateSubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  dateWarningBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.warningSoft,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    borderRadius: radius.md,
+    padding: spacing.sm + 2,
+    width: '100%',
+  },
+  dateWarningText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.warningDark,
+    lineHeight: 17,
+  },
   closedNoticeCard: {
     alignItems: 'center',
     gap: spacing.xs,
@@ -1088,6 +1273,7 @@ const styles = StyleSheet.create({
   },
   footerActions: {
     marginTop: spacing.xs,
+    gap: spacing.sm,
   },
   pressed: {
     opacity: 0.72,
