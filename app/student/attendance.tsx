@@ -41,10 +41,18 @@ export default function StudentManualAttendanceScreen() {
   const { showToast } = useApp();
   const { mySessions } = useStudentModule();
 
+  const [sessionIdOverride, setSessionIdOverride] = useState<string | undefined>(
+    undefined
+  );
+  const [clearedSessionLock, setClearedSessionLock] = useState(false);
+
   const params = useLocalSearchParams<{ sessionId?: string | string[] }>();
-  const targetSessionId = Array.isArray(params.sessionId)
+  const rawParamSessionId = Array.isArray(params.sessionId)
     ? params.sessionId[0]
     : params.sessionId;
+  const targetSessionId = clearedSessionLock
+    ? sessionIdOverride
+    : sessionIdOverride ?? rawParamSessionId;
 
   const targetSession = useMemo(
     () =>
@@ -240,7 +248,20 @@ export default function StudentManualAttendanceScreen() {
           {/* Optional Targeted Session Header */}
           {targetSession ? (
             <AppCard padding="sm" style={styles.contextCard}>
-              <Text style={styles.contextLabel}>SESI DIPILIH</Text>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={styles.contextLabel}>SESI DIPILIH</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setClearedSessionLock(true);
+                    setSessionIdOverride(undefined);
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primaryDark }}>
+                    Gunakan Sesi Lain
+                  </Text>
+                </Pressable>
+              </View>
               <Text style={styles.contextCourse}>{targetSession.courseName}</Text>
               <Text style={styles.contextMeta}>
                 {targetSession.moduleCode} · {targetSession.room} ·{' '}

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../context/AppContext';
 import { usePracticum } from '../hooks/usePracticum';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../styles/theme';
-import { formatDisplayClass } from '../utils/classUtils';
+import { formatDisplayClass, isClassMatching } from '../utils/classUtils';
 import { NotificationModal } from './NotificationModal';
 import { ProfileModal } from './ProfileModal';
 import { NotificationPermissionBanner } from './NotificationPermissionBanner';
@@ -31,19 +31,29 @@ export const Header = () => {
   }
 
   const isAssistant = currentRole === 'assistant';
-  const assistantType =
-    currentUser.assistantRole?.trim().toLowerCase() === 'aslab'
-      ? 'Aslab'
-      : 'Asprak';
+  const isAslab =
+    isAssistant && currentUser.assistantRole?.trim().toLowerCase() === 'aslab';
+  const assistantType = isAslab ? 'Aslab' : 'Asprak';
   const initials = currentUser.avatar || getInitials(currentUser.name);
 
-  // Cari sesi aktif untuk penghitungan notifikasi
-  const activeSessions = sessions.filter((s) => s.status === 'ACTIVE');
+  // Cari sesi aktif sesuai scope pengguna untuk penghitungan notifikasi
+  const activeSessions = sessions.filter((s) => {
+    if (s.status !== 'ACTIVE') return false;
+    if (!isAssistant || isAslab) return true;
+    const assignedClasses = currentUser.assignedClasses ?? [];
+    const assignedLabIds = currentUser.assignedLabIds ?? [];
+    if (s.assistantId === currentUser.uid) return true;
+    if (s.laboratoryId && assignedLabIds.includes(s.laboratoryId)) return true;
+    if (assignedClasses.some((cls) => isClassMatching(cls, s.targetClassCode || s.className))) {
+      return true;
+    }
+    return assignedClasses.length === 0 && assignedLabIds.length === 0;
+  });
   const activeCount = activeSessions.length;
 
   const firstName = currentUser.name.split(' ')[0] || currentUser.name;
   const subtitle = isAssistant
-    ? `${firstName} • ${currentUser.assistantRole || 'Asisten Laboratorium'}`
+    ? `${firstName} • ${isAslab ? 'Aslab' : 'Asprak'}`
     : `${firstName} • ${formatDisplayClass(currentUser.className) || currentUser.nim || 'Praktikan'}`;
 
   return (

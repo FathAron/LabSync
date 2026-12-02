@@ -269,6 +269,21 @@ test('handleApprovedLeaveExemption waives unpaid invoice and sets EXCUSED withou
 
   await handleApprovedLeaveExemption({ db, leaveData: { sessionId: 'sess2', studentId: 'stu1' } });
   assert.equal(db._store.get('fineInvoices').get('sess2_stu1').status, 'PAID');
+
+  await handleApprovedLeaveExemption({
+    db,
+    leaveData: {
+      sessionId: 'sess3',
+      studentId: 'stu2',
+      studentName: 'Budi Santoso',
+      className: 'TI-A',
+      sessionTitle: 'Modul 3',
+      sessionDate: '2026-04-10',
+    },
+  });
+  assert.equal(db._store.get('attendance').get('sess3_stu2').status, 'EXCUSED');
+  assert.equal(db._store.get('attendance').get('sess3_stu2').attendanceStatus, 'EXCUSED');
+  assert.equal(db._store.get('attendance').get('sess3_stu2').studentName, 'Budi Santoso');
 });
 
 test('applyTransactionUpdateIdempotent updates status once, prevents duplicate notifications, and guards stale orders', async () => {
@@ -337,6 +352,51 @@ test('applyTransactionUpdateIdempotent updates status once, prevents duplicate n
   });
   assert.equal(dupSettle.idempotent, true);
   assert.equal(dispatched.length, 2);
+});
+
+test('applyTransactionUpdateIdempotent settles PENDING invoice even if student paid an older orderId', async () => {
+  const db = createMockFirestore({
+    fineInvoices: {
+      sess9_stu9: {
+        id: 'sess9_stu9',
+        studentId: 'stu9',
+        sessionId: 'sess9',
+        status: 'PENDING',
+        latestOrderId: 'ORD-LATEST',
+      },
+    },
+    paymentTransactions: {
+      'ORD-EARLY': {
+        id: 'ORD-EARLY',
+        invoiceId: 'sess9_stu9',
+        studentId: 'stu9',
+        sessionId: 'sess9',
+        status: 'pending',
+        midtransStatus: 'pending',
+        notificationSent: false,
+      },
+      'ORD-LATEST': {
+        id: 'ORD-LATEST',
+        invoiceId: 'sess9_stu9',
+        studentId: 'stu9',
+        sessionId: 'sess9',
+        status: 'pending',
+        midtransStatus: 'pending',
+        notificationSent: false,
+      },
+    },
+  });
+
+  await applyTransactionUpdateIdempotent({
+    db,
+    orderId: 'ORD-EARLY',
+    midtransPayload: { transaction_status: 'settlement', transaction_id: 'mid-early' },
+    dispatchNotification: async () => ({ sent: 1 }),
+    getTokensForStudent: async () => ['ExponentPushToken[stu9]'],
+  });
+
+  assert.equal(db._store.get('paymentTransactions').get('ORD-EARLY').status, 'success');
+  assert.equal(db._store.get('fineInvoices').get('sess9_stu9').status, 'PAID');
 });
 
 test('createPaymentHttpServer enforces auth, ownership, paid conflict, and webhook signature', async () => {

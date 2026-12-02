@@ -21,13 +21,19 @@ service firebase.storage {
       );
     }
 
+    function isAssistantInFirestore() {
+      return signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'assistant';
+    }
+
     // ==========================================
     // DOKUMEN PENDUKUNG PENGAJUAN IZIN
     // Akses terlindungi: hanya pemilik file dan asisten yang berwenang
     // Maksimal ukuran 10 MB per berkas (PDF, JPG, PNG)
     // ==========================================
     match /leaveAttachments/{userId}/{fileName} {
-      allow read: if isOwner(userId) || isAllowedAssistant();
+      allow read: if isOwner(userId) || isAllowedAssistant() || isAssistantInFirestore();
 
       allow create: if isOwner(userId)
         && request.resource.size <= 10 * 1024 * 1024

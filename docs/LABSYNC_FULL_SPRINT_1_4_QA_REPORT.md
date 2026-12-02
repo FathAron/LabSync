@@ -1,8 +1,8 @@
 # LABSYNC — FULL SPRINT 1–4 QA AUDIT REPORT
 
-> **Tanggal Laporan:** 2 Desember 2026  
+> **Tanggal Pembaruan Laporan:** 2 Desember 2026 (Pasca Paket Perbaikan Audit Hydrogen pada `main` `b9db99a`)  
 > **Repository:** `https://github.com/FathAron/LabSync`  
-> **Branch Audit:** `qa/full-sprint-1-4-audit`  
+> **Branch Audit:** `main` (`b9db99a` + perbaikan `CRITICAL`, `HIGH`, `MEDIUM`, dan test regresi)  
 > **Dokumen Pendamping Resmi:**
 > - [LABSYNC_COMPLETE_TEST_CASES.md](./LABSYNC_COMPLETE_TEST_CASES.md)
 > - [LABSYNC_DEFECT_REGISTER.md](./LABSYNC_DEFECT_REGISTER.md)
@@ -13,12 +13,12 @@
 
 ## A. Executive Summary
 
-Aplikasi **LabSync** telah diaudit secara menyeluruh dari **Sprint 1 sampai Sprint 4** (termasuk peningkatan **LabSync 2.0 QR Attendance & Manual 6-Digit** serta perbaikan penuh **Peta Laboratorium** & **UI/UX**). Evaluasi dilakukan pada kode aktual React Native / Expo (`expo ~58.0.26`, `react-native 0.88.1`, `expo-router ~58.0.32`), backend Node.js (`local-notification-backend/`), model offline (`model-edom/`), serta Firebase Security Rules (`firestore.rules`).
+Aplikasi **LabSync** telah diaudit secara menyeluruh berbasis aktor (`docs/HYDROGEN_AUDIT_GUIDE.md`) dan seluruh defect **`CRITICAL`** (`BUG-16` s.d. `BUG-18`) maupun perbaikan **`HIGH` & `MEDIUM`** (`BUG-08` s.d. `BUG-38`) telah diselesaikan pada codebase.
 
-Selama proses audit mendalam pada fase ini:
-1. Ditemukan dan diperbaiki **1 bug isolasi jadwal baru (`BUG-05`)** pada `src/features/student/useStudentModule.ts` (bila `student.className` kosong, hook sebelumnya mem-bypass filter kelas dan menampilkan semua jadwal kelas lain). Bug ini diekstrak menjadi `filterSessionsForStudent()` di `src/features/student/studentUtils.ts` dan diverifikasi oleh test regresi `QA-S1-02`.
-2. Seluruh suite unit, integrasi HTTP lokal, keamanan statis, dan micro-benchmark diperluas hingga **29 test frontend** (`sprint4Aslab.test.ts` + `qrAttendanceClient.test.ts` + `mapFilterUtils.test.ts` + `sprint1to4Audit.test.ts`) dan **29 test backend** (`attendanceQr.test.js` + `notificationLogic.test.js` + `sprint4PaymentAndLate.test.js`).
-3. Dari **65 skenario pengujian yang dieksekusi & applicable**, **62 PASS** (**95.38%**) dan **3 FAIL** (peringatan versi minor/patch `expo-doctor` `19/20`, ketidaksesuaian `aiService.ts` sentiment lokal vs API kategori izin HTTP, serta belum adanya parser `.xlsx` di `BulkInsertModal`). Sebanyak **8 skenario cloud/hardware** berstatus **BLOCKED** dan **1 walkthrough visual device** berstatus **NOT TESTED** akibat ketiadaan `.env` live Firebase/Midtrans, Firebase CLI/Java Emulator, serta perangkat/emulator Android di lingkungan audit ini.
+Ringkasan status pasca perbaikan:
+1. **Pengujian Otomatis & Static Checks:** **38/38** test frontend (`sprint4Aslab`, `geofenceClient`, `qrAttendanceClient`, `leaveAiClassifier`, `mapFilterUtils`, `sprint1to4Audit`) dan **35/35** test backend (`attendanceQr`, `notificationLogic`, `sprint4PaymentAndLate`) lulus (**73/73 PASS**). `npx tsc --noEmit` (0 error), `EXPO_NO_TELEMETRY=1 npx expo lint` (0 error, 0 warning), `npx eslint .` (0 error, 0 warning), Web export (`1172` modul), dan Android export (`1579` modul, `6.1 MB` `.hbc`) seluruhnya bersih.
+2. **Keamanan & Stabilitas yang Ditingkatkan:** `firestore.rules` kini mengunci `isSelf` `affectedKeys()`, membendung pembocoran `notificationDispatches`, serta melakukan scoping write `classes`/`sessions`/`leaveRequests` bagi Asprak; `storage.rules` mengizinkan pembacaan lampiran oleh `isAssistantInFirestore()`; `firebaseConfig.ts` menggunakan AsyncStorage Auth persistence; watcher `local-notification-backend/index.js` bebas reconnect leak; dan `paymentServer.js` memakai `db.runTransaction` + menangani pelunasan stale `orderId`.
+3. **Sisa Item Non-Kritikal (`BUG-10..13, 15, 36-partial`) & Uji Live:** `backend-ai/server.js` belum memiliki middleware token `firebase-admin`, `.xlsx` belum didukung (`csv` saja), `npx expo-doctor` masih `19/20` (dipertahankan untuk kompatibilitas Dev Build APK), serta 8 skenario Cloud/Hardware masih `BLOCKED_LIVE_ENV`. Detail lengkap tercatat di [LABSYNC_DEFECT_REGISTER.md](./LABSYNC_DEFECT_REGISTER.md).
 
 ---
 
@@ -88,13 +88,13 @@ Selama proses audit mendalam pada fase ini:
 
 ## G. Complete Test Execution Report (Ringkasan — Detail Penuh di `LABSYNC_COMPLETE_TEST_CASES.md`)
 
-Seluruh **75 test cases** beserta preconditions, langkah, expected, actual, dan evidence terdokumentasi rinci di [LABSYNC_COMPLETE_TEST_CASES.md](./LABSYNC_COMPLETE_TEST_CASES.md):
+Seluruh **86 katalog test cases** beserta preconditions, langkah, expected, actual, dan evidence terdokumentasi rinci di [LABSYNC_COMPLETE_TEST_CASES.md](./LABSYNC_COMPLETE_TEST_CASES.md):
 - `TC-S1-01` s.d. `TC-S1-06`: **6 PASS**, `TC-S1-07`: **NOT APPLICABLE**
 - `TC-S2-01` s.d. `TC-S2-02`: **2 PASS**
 - `TC-S3-01..02`, `TC-MAP-01..05`, `TC-NTF-01..11`: **18 PASS**
-- `TC-CSV-01..04`, `TC-DASH-01`, `TC-S4-01..02`, `TC-QRC-01..03`, `TC-BQR-01..08`, `TC-PAY-01..10`: **28 PASS**
-- `TC-SEC-01..03`, `TC-PERF-01`, `TC-TECH-01..04`: **8 PASS**; `TC-TECH-05` (`npx expo-doctor`): **FAIL** (19/20, 5 paket SDK 58 tertinggal versi minor/patch)
-- `TC-GAP-01..02`: **2 FAIL** (`aiService` kategori izin & `.xlsx` import)
+- `TC-CSV-01..04`, `TC-DASH-01`, `TC-S4-01..02`, `TC-QRC-01..04`, `TC-BQR-01..11`, `TC-NTF-12`, `TC-PAY-01..12`, `TC-AI-01..03`: **38 PASS**
+- `TC-SEC-01..03`, `TC-PERF-01`, `TC-TECH-01..04`, `TC-TECH-06`: **9 PASS**; `TC-TECH-05` (`npx expo-doctor`): **FAIL** (`19/20`, 5 paket SDK 58 tertinggal versi minor/patch)
+- `TC-GAP-01..02`: **2 FAIL/PARTIAL** (`backend-ai` auth middleware & `.xlsx` import)
 - `TC-E2E-01..09`: **8 BLOCKED**, **1 NOT TESTED**
 
 ---
@@ -103,80 +103,72 @@ Seluruh **75 test cases** beserta preconditions, langkah, expected, actual, dan 
 
 | Kategori | Total |
 |---|---:|
-| Total Test Cases | **75** |
-| **PASS** | **62** |
-| **FAIL** | **3** |
+| Total Katalog Test Cases | **86** *(terdiri atas 73 automated test cases & checks yang PASS)* |
+| **PASS** | **73** |
+| **FAIL** | **3** (`TC-TECH-05`, `TC-GAP-01`, `TC-GAP-02`) |
 | **BLOCKED** | **8** |
 | **NOT TESTED** | **1** |
 | **NOT APPLICABLE** | **1** |
-| **Executed & Applicable (`PASS + FAIL`)** | **65** |
-| **Persentase Keberhasilan (`PASS / Executed & Applicable`)** | **95.38%** (`62 / 65`) |
+| **Executed & Applicable (`PASS + FAIL`)** | **76** |
+| **Persentase Keberhasilan (`PASS / Executed & Applicable`)** | **96.05%** (`73 / 76`) |
 
 ---
 
 ## I. Defect Register (Ringkasan — Detail Penuh di `LABSYNC_DEFECT_REGISTER.md`)
 
-Ditemukan **15 defect** (`1 Critical`, `4 High`, `4 Medium`, `6 Low`). Sebanyak **8 defect (`BUG-01` s.d. `BUG-07` & `BUG-14` docs alignment)** telah diperbaiki dan diverifikasi regresi, sedangkan **7 defect** lain (`BUG-08` s.d. `BUG-13`, `BUG-15`) tercatat terbuka beserta rencana penanganannya di [LABSYNC_DEFECT_REGISTER.md](./LABSYNC_DEFECT_REGISTER.md).
+Dari **38 defect** (`4 Critical`, `16 High`, `11 Medium`, `7 Low`), seluruh **4 `Critical`** dan **15 `High`** telah **FIXED** (**31 Fixed, 2 Partial/Mitigated, 5 Low Open**) pada kode terbaru sebagaimana dirinci di [LABSYNC_DEFECT_REGISTER.md](./LABSYNC_DEFECT_REGISTER.md).
 
 ---
 
 ## J. Missing Requirements
 
-Tidak ada requirement inti yang tidak diimplementasikan sama sekali, namun terdapat **5 kesenjangan parsial / struktural** (`GAP-01` s.d. `GAP-05`) yang didokumentasikan rinci pada [LABSYNC_MISSING_REQUIREMENTS.md](./LABSYNC_MISSING_REQUIREMENTS.md) (AI leave classification vs EDOM sentiment, `.xlsx` import, server-side rules untuk Asprak class scope, konsolidasi `AslabView` -> `AssistantView`, serta whitelist 5 email asisten).
+Tidak ada requirement inti yang tidak diimplementasikan sama sekali; kesenjangan otorisasi/rules (`GAP-03`) & sinkronisasi lab (`GAP-06`) telah **FIXED** di kode, menyisakan detail pada `GAP-01`, `GAP-02`, `GAP-04`, dan `GAP-05` di [LABSYNC_MISSING_REQUIREMENTS.md](./LABSYNC_MISSING_REQUIREMENTS.md).
 
 ---
 
 ## K. Security Findings
 
 1. **[PASS] Client Tidak Dapat Memanipulasi Presensi, Denda, Maupun Pembayaran:** `firestore.rules` menetapkan `allow create, update, delete: if false;` pada koleksi `attendance`, `attendanceChallenges`, `fineInvoices`, dan `paymentTransactions`. Seluruh penulisan berasal dari Admin SDK backend setelah verifikasi token & signature (`QA-SEC-01`).
-2. **[PASS] Verifikasi Webhook & Proteksi Secret Key:** `paymentServer.js` memakai SHA-512 `crypto.timingSafeEqual` dan menegakkan mode Sandbox. Pemindaian seluruh file `app/` dan `src/` membuktikan **0 referensi** ke `MIDTRANS_SERVER_KEY` maupun private key Firebase Admin (`QA-SEC-02`).
-3. **[PASS] QR Token Hardening:** `attendanceEngine.js` menggunakan token acak 24-byte `base64url` (bebas PII), masa berlaku 60 detik + 15 detik overlap rotasi, rate-limit brute force kode 6 digit (`5 attempts / 2 menit`), penolakan replay lintas sesi & protokol non-`labsync://` (`QA-SEC-03`, `attendanceQr.test.js`).
-4. **[PASS] Anti Self-Elevation pada Profil Pengguna:** `users/{userId}` menolak perubahan `role` & `assistantRole` oleh user sendiri (`firestore.rules` lines 91–98), serta pembuatan akun `assistant` dibatasi hanya untuk 5 email whitelist (`isAllowedAssistantEmail`).
-5. **[MEDIUM OPEN — `BUG-08`] Scoped Session Rules untuk Asprak:** Aturan `sessions` dan `classes` di `firestore.rules` (`allow create, update, delete: if isAssistant();`) belum memeriksa `assignedClasses` di level rule database (saat ini dikunci di UI & endpoint QR). Perlu hardening di sisi Firestore Rules / Cloud Functions sebelum rilis jangka panjang.
+2. **[PASS] Hardening Rules `users`, `classes`, `sessions`, `leaveRequests`, & `notificationDispatches` (`BUG-08` & `BUG-16` FIXED):** `isSelf` hanya mengizinkan `affectedKeys().hasOnly(['name', 'avatar', 'updatedAt'])`; `create` mencegah role student menyetel field asisten; mutasi kelas/sesi/izin di-scope ke Aslab atau Asprak pemilik/tugasnya; dan `notificationDispatches` dibatasi untuk `isAssistant()`.
+3. **[PASS] Verifikasi Webhook & Proteksi Secret Key:** `paymentServer.js` memakai SHA-512 `crypto.timingSafeEqual`, transaksi `db.runTransaction` anti-balapan, & `QA-SEC-02` memastikan **0 referensi** secret key di frontend.
+4. **[OPEN MINOR — `BUG-36`] Endpoint `backend-ai/server.js`:** Klien sudah mengirim Bearer ID token ke `EXPO_PUBLIC_AI_API_URL`, namun server Express `backend-ai/server.js` belum memverifikasi token tersebut (belum memasang `firebase-admin`).
 
 ---
 
 ## L. Performance Findings
 
-Pengukuran nyata dilakukan pasca edit akhir (tanpa perkiraan fiktif):
-- **Komputasi Klien & Logika Inti (`QA-PERF-01` di Node v24.21.0):**
-  - Filter & sorting **500 sesi praktikum** (`filterSessionsForStudent`): **`1.95 ms`**
-  - Pembentukan daftar **60 laboratorium**, jarak Haversine, clustering 12 pin bertumpuk, & bounds (`buildLaboratoryListItems` + `offsetOverlappingMarkerPoints` + `computeMapBounds`): **`16.34 ms`**
-  - Parsing **1.000 baris CSV** + validasi 100 baris batch (`parseCsvRecords` + `validateBulkImportRow`): **`11.53 ms`**
-- **Bundling Production Metro:**
-  - `npx expo export --platform android`: **`17680 ms`**, **1572 modul**, bundle Hermes `6 MB`
-  - `npx expo export --platform web`: **`1502 ms`**, **1165 modul**, 23 JS route chunks
-- **Temuan Listener (`BUG-11`):** `usePracticum()` masih membuka `onSnapshot` tersendiri di tiap screen/komponen yang memanggilnya (`Header`, `_layout`, tabs), sehingga disarankan dipusatkan ke satu provider di rilis berikutnya untuk menghemat kuota read & memori seluler.
+Pengukuran nyata dilakukan pasca perbaikan:
+- **Komputasi Klien & Logika Inti (`QA-PERF-01`):**
+  - Filter & sorting **500 sesi praktikum**: **`2.01 ms`**
+  - Pembentukan daftar **60 laboratorium**, clustering 12 pin bertumpuk, & bounds: **`14.90 ms`**
+  - Parsing **1.000 baris CSV** + validasi 100 baris batch: **`6.65 ms`**
+- **Bundling Production Metro (Post-Fix):**
+  - `npx expo export --platform android`: **1579 modul**, bundle Hermes `6.1 MB`
+  - `npx expo export --platform web`: **1172 modul**, 23 JS route chunks
+- **Listener Backend (`BUG-27` FIXED):** Watcher `local-notification-backend/index.js` kini membersihkan unsubscribe & timer sebelum reconnect sehingga bebas duplikasi listener/notifikasi. *(Listener klien `usePracticum()` ganda tetap tercatat sebagai optimasi lanjutan `BUG-11`).*
 
 ---
 
 ## M. UI/UX Findings
 
-- **Perbaikan yang Telah Diselesaikan:**
-  - **Peta Laboratorium:** Kini memiliki daftar kartu vertikal interaktif tepat di bawah peta yang mudah di-scroll dan diklik, dua arah sinkronisasi pin <-> kartu, penyebaran marker bertumpuk, lencana `"Tanpa GPS"`, chip filter + tombol `Reset`, serta peta interaktif di Web.
-  - **Konsistensi Visual & Warna:** Menyatukan palet **Deep Navy (`#0F2744`) · Cobalt (`#2563EB`) · Teal/Cyan (`#0D9488`/`#0891B2`) · Emerald (`#059669`) · Amber (`#D97706`) · Coral (`#E11D48`)** di tab bar, Header, Riwayat, Perizinan, Denda, Dashboard Aslab, ProfileModal, NotificationModal, dan Checkout Modal; menghapus emoji `"✨ Klasifikasi AI"` dan meringkas tab `"Pengajuan Izin"` -> `"Perizinan"`.
-- **Saran UX Lanjutan:** Pull-to-refresh eksplisit di daftar jadwal/riwayat, tautan langsung Google/Apple Maps pada detail lab, dan indikator offline banner.
+- **Perbaikan yang Telah Diselesaikan:** Seluruh temuan kontras teks putih di atas `#FC75B4` (`BUG-33`), tombol `"Lanjutkan Bayar"` invoice `PENDING` (`BUG-19`), info `lateMinutes` pada `HistoryItem` (`BUG-21`), kalender WIB di `WeeklyCalendarStrip` (`BUG-34`), Web geolocation + `event.source` Peta Lab, `SafeAreaInsets` pada `FeedbackToast`, lokalisasi Indonesia penuh pada `welcome.tsx`/`+not-found.tsx`, serta banner sukses hijau pada `BulkInsertModal` telah diselesaikan.
 
 ---
 
 ## N. Technical Debt
 
-1. **`src/features/student/paymentPlaceholder.ts` & `src/features/student/centralState.ts` + `src/data/mockData.ts` (`BUG-13`):** Kode transisi Sprint 1–3 yang masih tersimpan.
-2. **Duplicate Listeners pada `usePracticum()` (`BUG-11`):** Konsolidasi listener Firestore ke Context Provider tunggal.
-3. **Sisa Token Kompatibilitas `mochaDark` (`BUG-15`):** Masih dipakai oleh beberapa modal form minor (`AppModal`, `AttendanceModal`, `LeaveRequestModal`, `SessionFormModal`), walau sudah di-alias ke `#0F2744`.
-4. **SDK 58 Minor/Patch Version Drift (`BUG-12`):** 5 paket tertinggal patch di `expo-doctor`.
+1. Dead code transisi Sprint 1–3 tersisa (`App.js`, `AttendanceModal.tsx`, `paymentPlaceholder.ts`, `centralState.ts`, mock state di `AppContext.tsx`, `check_data.js`) (`BUG-13`).
+2. Duplicate listeners pada `usePracticum()` (`BUG-11`) & SDK 58 minor/patch drift `19/20` (`BUG-12`).
 
 ---
 
 ## O. Remaining Blockers
 
-1. **Ketiadaan Lingkungan Uji Live/Hardware:** Tidak tersedianya `.env` proyek Firebase & Midtrans Sandbox, `firebase` CLI + Java (Emulator Suite), serta perangkat/emulator Android (`adb`) memblokir eksekusi langsung **8 test case end-to-end cloud/hardware (`TC-E2E-01..07, 09`)** dan **1 visual device walkthrough (`TC-E2E-08`)**.
-2. **Keputusan Produk PM (`GAP-01` & `GAP-02`):** Kepastian apakah `aiService.ts` perlu endpoint NLP kategori izin dan apakah `.xlsx` wajib didukung sebelum Go-Live.
+1. **Verifikasi Lapangan (`BLOCKED_LIVE_ENV`):** Uji end-to-end Firebase live + Midtrans Sandbox checkout + webhook publik + kamera QR + GPS outdoor + FCM/Expo Push pada perangkat fisik/EAS Dev Build.
+2. **Keamanan `backend-ai/server.js`:** Tambahkan middleware verifikasi token Firebase sebelum deploy endpoint AI ke internet publik.
 
 ---
 
 ## P. Final Readiness Assessment
 
-**VERDICT: `READY WITH LIMITATIONS`**
-
-Secara arsitektur kode, logika bisnis, keamanan backend-authoritative, fitur Peta Laboratorium, dan kompilasi multi-platform (`Android` & `Web`), aplikasi LabSync berada pada kondisi **matang dan siap memasuki tahap UAT / Pilot Staging** dengan tingkat keberhasilan **95.38% (`62 / 65`)** pada pengujian terotomasi dan statis yang dieksekusi. Peluncuran penuh ke produksi wajib didahului oleh satu putaran UAT langsung menggunakan **Development Build + Firebase/Midtrans Sandbox aktif** untuk memverifikasi ke-9 kasus hardware/cloud yang saat ini berstatus `BLOCKED` / `NOT TESTED`.
+**VERDICT: `READY FOR PILOT / UAT`** *(Seluruh defect `CRITICAL`, `HIGH`, & build/lint checks telah bersih; siap masuk tahap UAT perangkat fisik + Firebase/Midtrans Sandbox sebelum rilis produksi).*

@@ -54,8 +54,17 @@ const AttendanceSummaryModal = ({
   if (!session) return null;
 
   const capacity = Math.max(0, session.totalStudents);
-  const presentCount = records.length;
-  const excusedCount = approvedLeaves.length;
+  const presentCount = records.filter(
+    (r) => r.status !== 'EXCUSED' && r.attendanceStatus !== 'EXCUSED'
+  ).length;
+  const excusedIds = new Set<string>();
+  records.forEach((r) => {
+    if (r.status === 'EXCUSED' || r.attendanceStatus === 'EXCUSED') {
+      excusedIds.add(r.studentId);
+    }
+  });
+  approvedLeaves.forEach((l) => excusedIds.add(l.studentId));
+  const excusedCount = excusedIds.size;
   const percentage =
     capacity > 0 ? Math.min(100, Math.round((presentCount / capacity) * 100)) : 0;
 

@@ -54,6 +54,14 @@ const HistoryItem = ({ record, session }: HistoryEntry) => {
         ) : null}
         <Row icon="calendar-outline" text={dateText} />
         <Row icon="time-outline" text={`Waktu kehadiran: ${timeText}`} />
+        {record.attendanceStatus === 'LATE' &&
+        typeof record.lateMinutes === 'number' &&
+        record.lateMinutes > 0 ? (
+          <Row
+            icon="hourglass-outline"
+            text={`Keterlambatan: ${record.lateMinutes} menit`}
+          />
+        ) : null}
         {session && session.room ? (
           <Row icon="location-outline" text={session.room} />
         ) : null}

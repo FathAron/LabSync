@@ -1,7 +1,10 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import * as firebaseAuth from 'firebase/auth';
+import { getAuth, initializeAuth, type Auth, type Persistence } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { Platform } from 'react-native';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? '',
@@ -31,7 +34,28 @@ const safeConfig = isFirebaseConfigured
     };
 
 export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(safeConfig);
-export const auth: Auth = getAuth(app);
+
+const createAuthInstance = (): Auth => {
+  if (Platform.OS !== 'web') {
+    const getRnPersistence = (
+      firebaseAuth as unknown as {
+        getReactNativePersistence?: (storage: typeof AsyncStorage) => Persistence;
+      }
+    ).getReactNativePersistence;
+    if (typeof getRnPersistence === 'function') {
+      try {
+        return initializeAuth(app, {
+          persistence: getRnPersistence(AsyncStorage),
+        });
+      } catch {
+        // Fallback jika instance Auth sudah terinisialisasi (mis. Fast Refresh)
+      }
+    }
+  }
+  return getAuth(app);
+};
+
+export const auth: Auth = createAuthInstance();
 export const db: Firestore = getFirestore(app);
 export const storage: FirebaseStorage = getStorage(app);
 

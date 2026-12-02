@@ -1,9 +1,10 @@
 import React from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { LeaveRequest } from '../../../types/models';
 import { colors, radius, spacing, theme } from '../../../styles/theme';
 import { formatDisplayClass } from '../../../utils/classUtils';
+import { resolveLeaveAttachmentUrl } from '../../../services/storageService';
 
 interface LeaveStatusCardProps {
   request: LeaveRequest;
@@ -90,8 +91,13 @@ const LeaveStatusCard: React.FC<LeaveStatusCardProps> = ({ request }) => {
             <Pressable
               key={att.id}
               onPress={() => {
-                if (att.downloadUrl) {
-                  Linking.openURL(att.downloadUrl).catch(() => {});
+                const targetUrl = resolveLeaveAttachmentUrl(att);
+                if (targetUrl) {
+                  Linking.openURL(targetUrl).catch(() => {
+                    Alert.alert('Lampiran Tidak Dapat Dibuka', 'Pastikan koneksi atau server backend sedang aktif.');
+                  });
+                } else {
+                  Alert.alert('Lampiran Belum Tersedia', 'Tautan unduhan dokumen belum tersedia.');
                 }
               }}
               style={({ pressed }) => [

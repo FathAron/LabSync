@@ -611,6 +611,15 @@ test('QA-SEC-01: firestore.rules locks sensitive collections and prevents role e
 
   // Leave request creation forced to PENDING without forged review metadata
   assert.match(rules, /request\.resource\.data\.status == 'PENDING'/);
+
+  // Self profile updates cannot mutate role, class assignment, or lab assignment
+  assert.match(rules, /affectedKeys\(\)\.hasOnly\(\['name', 'avatar', 'updatedAt'\]\)/);
+
+  // Assistant leave review enforces reviewer identity
+  assert.match(rules, /request\.resource\.data\.reviewedBy == request\.auth\.uid/);
+
+  // Notification dispatches are readable only by assistants
+  assert.match(rules, /match \/notificationDispatches\/\{dispatchId\}[\s\S]*?allow read: if isAssistant\(\);/);
 });
 
 test('QA-SEC-02: frontend bundle does not expose MIDTRANS_SERVER_KEY or Firebase Admin service keys', () => {

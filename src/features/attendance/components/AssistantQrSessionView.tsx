@@ -23,6 +23,7 @@ import {
   requestSessionAttendanceChallenge,
 } from '../../../services/attendanceQrService';
 import { useApp } from '../../../context/AppContext';
+import { useLaboratories } from '../../../hooks/useLaboratories';
 import { usePracticum } from '../../../hooks/usePracticum';
 import { useLeave } from '../../../hooks/useLeave';
 import type {
@@ -55,6 +56,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const { showToast } = useApp();
+  const { laboratories } = useLaboratories();
   const { sessions, students, getAttendanceForSession, closeSession } = usePracticum();
   const { leaveRequests } = useLeave();
 
@@ -92,6 +94,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
   const autoRefreshingRef = useRef(false);
+  const autoRefreshCooldownUntilRef = useRef(0);
 
   const qrSize = useMemo(() => {
     if (width >= 900) return 280;
@@ -123,9 +126,11 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 
         if (!res.ok || !res.data) {
           setErrorMsg(res.message || 'Gagal memuat QR presensi.');
+          autoRefreshCooldownUntilRef.current = Date.now() + 10_000;
           return;
         }
 
+        autoRefreshCooldownUntilRef.current = 0;
         const serverMs = Date.parse(res.data.serverNow);
         if (!Number.isNaN(serverMs)) {
           setServerOffsetMs(serverMs - Date.now());
@@ -274,7 +279,11 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     if (effectiveStatus !== 'ACTIVE') return;
     if (liveSession && liveSession.attendanceOpen === false) return;
 
-    if ((qrRemainingSec <= 1 || manualRemainingSec <= 1) && !autoRefreshingRef.current) {
+    if (
+      (qrRemainingSec <= 1 || manualRemainingSec <= 1) &&
+      !autoRefreshingRef.current &&
+      Date.now() >= autoRefreshCooldownUntilRef.current
+    ) {
       autoRefreshingRef.current = true;
       void fetchChallenge({
         silent: true,
@@ -306,38 +315,56 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 
   const handleCloseSession = () => {
     const courseName = liveSession?.courseName || challenge?.session.courseName || 'sesi ini';
-    Alert.alert(
-      'Tutup Sesi Praktikum?',
-      `Menutup ${courseName} akan langsung menonaktifkan QR Code dan kode presensi 6 digit.`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Ya, Tutup Sesi',
-          style: 'destructive',
-          onPress: async () => {
-            setClosingSession(true);
-            try {
-              const apiRes = await closeSessionAttendanceChallenge(sessionId);
-              if (!apiRes.ok) {
-                // Fallback tutup sesi langsung agar tidak buntu jika backend terputus sementara
-                const fallbackRes = await closeSession(sessionId);
-                if (!fallbackRes.ok) {
-                  showToast(fallbackRes.message, 'error');
-                  return;
-                }
-              }
-              showToast('Sesi praktikum dan token QR telah ditutup.', 'success');
-              onBack();
-            } finally {
-              setClosingSession(false);
-            }
-          },
+    const title = 'Tutup Sesi Praktikum?';
+    const message = `Menutup ${courseName} akan langsung menonaktifkan QR Code dan kode presensi 6 digit.`;
+    const executeClose = async () => {
+      setClosingSession(true);
+      try {
+        const apiRes = await closeSessionAttendanceChallenge(sessionId);
+        if (!apiRes.ok) {
+          // Fallback tutup sesi langsung agar tidak buntu jika backend terputus sementara
+          const fallbackRes = await closeSession(sessionId);
+          if (!fallbackRes.ok) {
+            showToast(fallbackRes.message, 'error');
+            return;
+          }
+        }
+        showToast('Sesi praktikum dan token QR telah ditutup.', 'success');
+        onBack();
+      } finally {
+        setClosingSession(false);
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(`${title}\n\n${message}`)) {
+        void executeClose();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Ya, Tutup Sesi',
+        style: 'destructive',
+        onPress: () => {
+          void executeClose();
         },
-      ]
-    );
+      },
+    ]);
   };
 
   const enrolledStudents = useMemo(() => {
+    const labId = liveSession?.laboratoryId || challenge?.session.laboratoryId || '';
+    const linkedLab = labId ? laboratories.find((l) => l.id === labId) : undefined;
+    if (linkedLab?.studentIds && linkedLab.studentIds.length > 0) {
+      const idSet = new Set(linkedLab.studentIds);
+      return students
+        .filter((stu) => idSet.has(stu.uid))
+        .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    }
+
     const classTarget =
       liveSession?.targetClassCode ||
       liveSession?.mainClass ||
@@ -352,7 +379,10 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   }, [
     challenge?.session.className,
+    challenge?.session.laboratoryId,
+    laboratories,
     liveSession?.className,
+    liveSession?.laboratoryId,
     liveSession?.mainClass,
     liveSession?.targetClassCode,
     students,

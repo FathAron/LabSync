@@ -61,7 +61,7 @@ export interface Laboratory {
   longitude: number;
   radiusMeters: number;
   gracePeriodMinutes?: number; // default misal 15
-  fineAmount?: number; // nominal tetap IDR jika dikonfigurasi per lab/global
+  fineAmount?: number | null; // nominal tetap IDR jika dikonfigurasi per lab/global (null untuk hapus)
   aslabId?: string;
   assistantIds?: string[]; // daftar uid Asprak yang ditugaskan
   studentIds?: string[]; // daftar uid Praktikan yang ditempatkan
@@ -79,7 +79,7 @@ export interface CreateLaboratoryInput {
   longitude: number;
   radiusMeters: number;
   gracePeriodMinutes?: number;
-  fineAmount?: number;
+  fineAmount?: number | null;
   aslabId?: string;
   assistantIds?: string[];
   studentIds?: string[];

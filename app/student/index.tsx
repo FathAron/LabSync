@@ -38,7 +38,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 export default function StudentDashboardScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ sessionId?: string | string[] }>();
-  const { currentStudent } = useApp();
+  const { currentStudent, showToast } = useApp();
   const {
     student,
     allSessions,
@@ -62,17 +62,23 @@ export default function StudentDashboardScreen() {
     ? params.sessionId[0]
     : params.sessionId;
 
-  // Deep link dari push notifikasi sesi dibuka langsung ke QR Scanner
+  // Deep link dari push notifikasi hanya langsung ke QR Scanner bila gerbang presensi sudah dibuka
   useEffect(() => {
     if (!incomingSessionId || dataLoading) return;
     if (handledNotifSessionRef.current === incomingSessionId) return;
     handledNotifSessionRef.current = incomingSessionId;
 
+    const matchedSession = mySessions.find((s) => String(s.id) === incomingSessionId);
+    if (matchedSession && matchedSession.status === SESSION_STATUS.ACTIVE && matchedSession.attendanceOpen !== true) {
+      showToast('Sesi praktikum dimulai! Tunggu Asprak membuka QR / Kode Presensi.', 'info');
+      return;
+    }
+
     router.push({
       pathname: '/student/scanner',
       params: { sessionId: incomingSessionId },
     });
-  }, [dataLoading, incomingSessionId, router]);
+  }, [dataLoading, incomingSessionId, mySessions, router, showToast]);
 
   const sessionDates = useMemo(
     () =>
@@ -233,9 +239,9 @@ export default function StudentDashboardScreen() {
               </Text>
               <Text style={styles.heroMeta} numberOfLines={2}>
                 {primaryOpenAttendanceSession
-                  ? `${primaryOpenAttendanceSession.moduleCode} · ${primaryOpenAttendanceSession.room} · Asprak ${primaryOpenAttendanceSession.assistantName}`
+                  ? `${primaryOpenAttendanceSession.moduleCode} · ${primaryOpenAttendanceSession.room} · Asprak ${primaryOpenAttendanceSession.assistantName || '-'}`
                   : primaryActiveSession
-                  ? `Sesi berlangsung · Menunggu Asprak ${primaryActiveSession.assistantName} membuka QR / Kode Presensi.`
+                  ? `Sesi berlangsung · Menunggu Asprak ${primaryActiveSession.assistantName || '-'} membuka QR / Kode Presensi.`
                   : nextUpcomingSession
                   ? `${nextUpcomingSession.moduleCode} · ${nextUpcomingSession.startTime} WIB · ${nextUpcomingSession.room}`
                   : 'Pindai QR Code atau masukkan kode 6 digit setelah Asprak membuka presensi.'}
@@ -264,7 +270,7 @@ export default function StudentDashboardScreen() {
               disabled={!canUseHeroAttendance}
               onPress={() =>
                 openQrScanner(
-                  primaryOpenAttendanceSession
+                  openAttendanceSessions.length === 1 && primaryOpenAttendanceSession
                     ? String(primaryOpenAttendanceSession.id)
                     : undefined
                 )
@@ -279,7 +285,7 @@ export default function StudentDashboardScreen() {
               disabled={!canUseHeroAttendance}
               onPress={() =>
                 openManualEntry(
-                  primaryOpenAttendanceSession
+                  openAttendanceSessions.length === 1 && primaryOpenAttendanceSession
                     ? String(primaryOpenAttendanceSession.id)
                     : undefined
                 )
@@ -369,11 +375,15 @@ export default function StudentDashboardScreen() {
         ) : null}
 
         {/* SESSION SECTIONS */}
-        {allSessions.length === 0 ? (
+        {mySessions.length === 0 ? (
           <StudentEmptyState
             icon="calendar-outline"
             title="Jadwal Praktikum Belum Tersedia"
-            message="Belum ada jadwal praktikum yang terdaftar untuk kelas Anda."
+            message={
+              allSessions.length > 0
+                ? 'Belum ada jadwal praktikum yang terdaftar untuk kelas Anda.'
+                : 'Belum ada sesi praktikum yang dijadwalkan oleh asisten.'
+            }
           />
         ) : displayedSessions.length === 0 ? (
           <StudentEmptyState

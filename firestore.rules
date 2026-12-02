@@ -38,14 +38,12 @@ service cloud.firestore {
 
     function isAslab() {
       return isAssistant() &&
-        currentUserDoc().data.assistantRole == 'aslab';
+        currentUserDoc().data.get('assistantRole', '').lower().trim() == 'aslab';
     }
 
     function isAsprak() {
-      return isAssistant() && (
-        !('assistantRole' in currentUserDoc().data) ||
-        currentUserDoc().data.assistantRole != 'aslab'
-      );
+      return isAssistant() &&
+        currentUserDoc().data.get('assistantRole', '').lower().trim() != 'aslab';
     }
 
     function isStudent() {
@@ -76,10 +74,16 @@ service cloud.firestore {
         && request.resource.data.id == userId
         && request.resource.data.email == request.auth.token.email
         && (
-          request.resource.data.role == 'student' ||
           (
+            request.resource.data.role == 'student' &&
+            !('assistantRole' in request.resource.data) &&
+            !('assignedClasses' in request.resource.data) &&
+            !('assignedLabIds' in request.resource.data) &&
+            !('managedCourseCodes' in request.resource.data)
+          ) || (
             request.resource.data.role == 'assistant' &&
-            isAllowedAssistantEmail()
+            isAllowedAssistantEmail() &&
+            request.resource.data.get('assistantRole', 'asprak') in ['aslab', 'asprak']
           )
         );
 
@@ -96,10 +100,18 @@ service cloud.firestore {
           && request.resource.data.email == resource.data.email
           && request.resource.data.role == resource.data.role
           && request.resource.data.get('assistantRole', '') == resource.data.get('assistantRole', '')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'avatar', 'updatedAt'])
         ) || (
-          isAssistant()
+          isAslab()
           && resource.data.role == 'student'
           && request.resource.data.role == resource.data.role
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'className',
+            'class',
+            'classCode',
+            'assignedLabIds',
+            'updatedAt'
+          ])
         ) || (
           isAslab()
           && resource.data.role == 'assistant'
@@ -186,7 +198,14 @@ service cloud.firestore {
     match /classes/{classId} {
       allow read: if signedIn();
 
-      allow create, update, delete: if isAssistant();
+      allow create: if isAslab() || (
+        isAsprak() &&
+        request.resource.data.assistantId == request.auth.uid
+      );
+      allow update, delete: if isAslab() || (
+        isAsprak() &&
+        resource.data.assistantId == request.auth.uid
+      );
     }
 
     // =========================
@@ -195,7 +214,27 @@ service cloud.firestore {
     match /sessions/{sessionId} {
       allow read: if signedIn();
 
-      allow create, update, delete: if isAssistant();
+      allow create: if isAslab() || (
+        isAsprak()
+        && request.resource.data.assistantId == request.auth.uid
+        && (
+          !('assignedClasses' in currentUserDoc().data) ||
+          currentUserDoc().data.assignedClasses.size() == 0 ||
+          request.resource.data.get('targetClassCode', '') in currentUserDoc().data.assignedClasses ||
+          request.resource.data.get('groupCode', '') in currentUserDoc().data.assignedClasses ||
+          request.resource.data.get('className', '') in currentUserDoc().data.assignedClasses
+        )
+        && (
+          !('assignedLabIds' in currentUserDoc().data) ||
+          currentUserDoc().data.assignedLabIds.size() == 0 ||
+          request.resource.data.get('laboratoryId', '') in currentUserDoc().data.assignedLabIds
+        )
+      );
+
+      allow update, delete: if isAslab() || (
+        isAsprak() &&
+        resource.data.assistantId == request.auth.uid
+      );
     }
 
     // =========================
@@ -233,7 +272,7 @@ service cloud.firestore {
         resource.data.studentId == request.auth.uid
       );
 
-      allow create: if signedIn()
+      allow create: if isStudent()
         && request.resource.data.studentId == request.auth.uid
         && request.resource.data.status == 'PENDING'
         && request.resource.data.reviewedBy == null
@@ -245,9 +284,32 @@ service cloud.firestore {
         && request.resource.data.studentId == resource.data.studentId
         && request.resource.data.sessionId == resource.data.sessionId
         && request.resource.data.reason == resource.data.reason
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'reviewedBy',
+          'reviewedByName',
+          'reviewNotes',
+          'reviewedAt',
+          'updatedAt'
+        ])
         && (
           request.resource.data.status == 'APPROVED' ||
           request.resource.data.status == 'REJECTED'
+        )
+        && (
+          isAslab() ||
+          (
+            (!('assignedClasses' in currentUserDoc().data) ||
+              currentUserDoc().data.assignedClasses.size() == 0 ||
+              resource.data.className in currentUserDoc().data.assignedClasses ||
+              resource.data.get('classCode', '') in currentUserDoc().data.assignedClasses)
+            &&
+            (!('assignedLabIds' in currentUserDoc().data) ||
+              currentUserDoc().data.assignedLabIds.size() == 0 ||
+              (sessionExists(resource.data.sessionId) &&
+                sessionDoc(resource.data.sessionId).data.get('laboratoryId', '') in currentUserDoc().data.assignedLabIds))
+          )
         );
 
       allow delete: if false;
@@ -258,7 +320,7 @@ service cloud.firestore {
     // SRS-06 - Track sent push events to prevent duplicates
     // =========================
     match /notificationDispatches/{dispatchId} {
-      allow read: if signedIn();
+      allow read: if isAssistant();
       allow create, update: if isAssistant();
       allow delete: if false;
     }

@@ -1,47 +1,43 @@
-# LABSYNC — FINAL RELEASE READINESS ASSESSMENT
+# LABSYNC — FINAL RELEASE READINESS ASSESSMENT (POST-FIX UPDATE)
 
 > **Tanggal Penilaian:** 2 Desember 2026  
-> **Branch Audit:** `qa/full-sprint-1-4-audit`  
-> **Penilaian Akhir:** **READY WITH LIMITATIONS**
+> **Commit Acuan:** `b9db99a` (`main`) + paket perbaikan audit Hydrogen  
+> **Pendekatan Audit:** Actor-Driven End-to-End Verification (`docs/HYDROGEN_AUDIT_GUIDE.md`)  
+> **Penilaian Akhir:** **`READY FOR PILOT / UAT`** *(Seluruh defect `CRITICAL` & blokir utama telah diselesaikan secara kode; siap UAT pada Firebase live, Midtrans Sandbox, & EAS Dev Build fisik)*
 
 ---
 
-## Ringkasan Pengujian Eksekusi Nyata
+## Ringkasan Pengujian Eksekusi Nyata (Pasca Perbaikan)
 
-| Metrik Pengujian | Jumlah |
-|---|---:|
-| **Total Test Cases Didefinisikan** | **75** |
-| **Executed & Applicable** (`PASS + FAIL`) | **65** |
-| **PASS** | **62** |
-| **FAIL** | **3** (`TC-TECH-05` expo-doctor minor drift, `TC-GAP-01` aiService model, `TC-GAP-02` .xlsx import) |
-| **BLOCKED** (lingkungan cloud/emulator/hardware absen) | **8** |
-| **NOT TESTED** (walkthrough visual emulator/device) | **1** |
-| **NOT APPLICABLE** (`SRS-F07` demo switcher Sprint 1) | **1** |
-| **Pass Rate (dari 65 Test Executed & Applicable)** | **95.38%** (`62 / 65`) |
-
-> **Catatan Kejujuran QA:** Nilai 95.38% dihitung ketat hanya dari test yang benar-benar dijalankan dan berlaku (`62 / 65`). Delapan test `BLOCKED` dan satu test `NOT TESTED` **tidak** dimasukkan sebagai `PASS`.
+| Metrik Pengujian | Hasil Aktual |
+|---|---|
+| **TypeScript Typecheck (`npx tsc --noEmit`)** | **PASS** (exit `0`, `0` error) |
+| **Expo Lint (`EXPO_NO_TELEMETRY=1 npx expo lint`)** | **PASS** (exit `0`, `0` error, `0` warning) |
+| **Repo-Wide ESLint (`npx eslint .`)** | **PASS** (exit `0`, `0` error, `0` warning lintas frontend & `local-notification-backend/`) |
+| **Expo Doctor (`npx expo-doctor`)** | **FAIL (`19/20`)** — 5 paket SDK 58 tertinggal versi minor/patch (sengaja tidak di-bump agar kompatibel dengan EAS Dev Build APK eksisting) |
+| **Frontend Automated Tests (`node --test` dari 6 suite terkompilasi)** | **PASS (`38 / 38`)** (`sprint4Aslab` 5, `geofenceClient` 5, `qrAttendanceClient` 4, `leaveAiClassifier` 3, `mapFilterUtils` 5, `sprint1to4Audit` 16) |
+| **Backend Automated Tests (`node --test local-notification-backend/test/*.test.js`)** | **PASS (`35 / 35`)** (`attendanceQr.test.js` 11, `notificationLogic.test.js` 12, `sprint4PaymentAndLate.test.js` 12 — dijalankan di luar sandbox port/network) |
+| **Expo Production Bundle Export (Web & Android)** | **PASS** — Web `1172` modul (`23` JS bundles); Android `1579` modul (`6.1 MB` `.hbc`) |
+| **Live Cloud, Midtrans Sandbox, Camera/GPS/Push Fisik** | **`BLOCKED_LIVE_ENV`** (`8` skenario E2E cloud/device + `1` walkthrough visual interaktif) |
 
 ---
 
-## Mengapa Verdict = `READY WITH LIMITATIONS` (Bukan `NOT READY` atau Full `READY`)
+## Mengapa Verdict = `READY FOR PILOT / UAT`
 
-1. **Alasan Layak Staging / Pilot UAT (`READY` pada logika inti & keamanan):**
-   - Seluruh jalur logika bisnis kritikal Sprint 1–4 & LabSync 2.0 QR Attendance telah teruji otomatis: **29/29** test frontend (`mapFilterUtils`, `sprint4Aslab`, `qrAttendanceClient`, `sprint1to4Audit`) dan **29/29** test backend (`attendanceQr`, `notificationLogic`, `sprint4PaymentAndLate`).
-   - Kerentanan kritis pada **Peta Laboratorium** (crash koordinat kosong, marker tertumpuk, tidak ada list vertikal scrollable, tidak adanya sinkronisasi filter, placeholder web) serta **kebocoran isolasi kelas saat `className` kosong** di `useStudentModule.ts` telah **diperbaiki dan lolos uji regresi**.
-   - Arsitektur keamanan backend-authoritative di `firestore.rules`, `attendanceEngine.js`, dan `paymentServer.js` (SHA-512 webhook idempotent, rate-limit brute force kode 6 digit, penolakan tulis langsung client untuk `attendance`/`fineInvoices`/`paymentTransactions`) tervalidasi utuh tanpa kebocoran kunci rahasia.
-   - Kompilasi TypeScript (`tsc --noEmit`), Lint (`expo lint`), serta Production Bundle Export untuk Android (`1572` modul) dan Web (`1165` modul) seluruhnya bersih dengan **0 error**.
+1. **Seluruh Temuan `CRITICAL` & Perbaikan Fungsional Telah Ditutup:**
+   - **73 / 73** automated unit & integration tests (38 frontend + 35 backend) lulus **100%** tanpa skipped/relaxed assertions, termasuk tambahan test regresi untuk hardening `firestore.rules` (`affectedKeys()`, `reviewedBy`, `notificationDispatches`), pembuatan record `EXCUSED` otomatis saat izin disetujui tanpa scan QR, serta pelunasan invoice saat webhook datang dari `orderId` sebelumnya.
+   - `npx tsc --noEmit`, `npx expo lint`, `npx eslint .`, serta Metro production export Web (`1172` modul) dan Android (`1579` modul) seluruhnya bersih dengan **0 error & 0 warning**.
+   - Auth AsyncStorage persistence (`firebaseConfig.ts`), URL lampiran lintas perangkat (`storageService.ts` + `storage.rules`), tombol bayar invoice `PENDING` (`PaymentHistoryList.tsx`), deteksi bentrok jadwal `mainClass`, watcher reconnect leak (`index.js`), transaksi atomik Midtrans (`paymentServer.js`), UI scoping Asprak, serta seluruh perbaikan UI/aksesibilitas telah diterapkan.
 
-2. **Batasan / Syarat Sebelum Rilis Produksi Penuh (`LIMITATIONS` / Release Blockers):**
-   - **Belum ada uji perangkat fisik & emulator Firebase:** Keberadaan `adb`, Android Emulator, `firebase` CLI, serta `.env` aktif diperlukan untuk memverifikasi kamera QR (`expo-camera`), GPS lapangan (`expo-location`), upload Firebase Storage, push notification FCM di Development Build, dan checkout live Midtrans Sandbox.
-   - **2 Kesenjangan SRS Minor–Menengah:** Ketidaksesuaian `aiService.ts` (memakai sentiment lokal alih-alih klasifikasi kategori izin HTTP) dan ketiadaan parser `.xlsx` pada `BulkInsertModal` perlu diputuskan oleh PM apakah disesuaikan di backlog pasca-pilot atau disahkan di SRS final.
-   - **Peringatan `expo-doctor` (19/20):** 5 paket SDK 58 perlu diselaraskan versi minor/patch-nya sebelum build rilis toko aplikasi.
-   - **Hardening Lanjutan Firestore Rules Sesi:** Rules `sessions` & `classes` sebaiknya ditambah pengecekan `assignedClasses` di sisi server agar pembatasan Asprak tidak hanya di UI & endpoint QR.
+2. **Hal Non-Kritikal / Batasan Lingkungan Uji yang Masih Tersisa:**
+   - **`backend-ai/server.js` (Medium — `BUG-36`):** Klien `aiService.ts` kini memanggil `EXPO_PUBLIC_AI_API_URL` dengan Bearer token dan fallback mulus ke `leaveAiClassifier.ts`, namun server `backend-ai/server.js` sendiri belum menambahkan middleware verifikasi Firebase token (butuh dependensi `firebase-admin`).
+   - **Import `.xlsx` Biner (`GAP-02` / `BUG-10`) & SDK 58 Patch Drift (`BUG-12`):** `BulkInsertModal.tsx` hanya mendukung UTF-8 `.csv`, dan `npx expo-doctor` bernilai `19/20` (sengaja dipertahankan agar tidak mematahkan EAS Dev Build APK pengguna).
+   - **Validasi Lapangan (`BLOCKED_LIVE_ENV`):** Pengujian langsung Firebase Emulator / Live Project, Midtrans Sandbox checkout + webhook publik, kamera QR, GPS luar ruangan, dan Push Notification perangkat fisik tetap wajib dijalankan pada tahap Pilot UAT.
 
 ---
 
-## Checklist Go-Live Wajib Tim Sebelum Deploy Produksi
+## Checklist UAT & Deploy Produksi
 
-1. Jalankan UAT end-to-end selama 1 siklus praktikum di **staging Firebase + Midtrans Sandbox + Development Build** minimal pada 1 akun **Aslab**, 1 **Asprak**, dan 2 **Praktikan beda kelas**.
-2. Konfirmasikan seluruh 8 test `BLOCKED` (`TC-E2E-01` s.d. `TC-E2E-09`) dan 1 test visual (`TC-E2E-08`) berubah menjadi `PASS`.
-3. Sinkronkan dependensi SDK 58 (`npx expo install --check`) hingga `npx expo-doctor` mencapai `20/20`.
-4. Putuskan kebijakan PM untuk `GAP-01` (AI endpoint), `GAP-02` (`.xlsx` vs `.csv`), dan `BUG-08` (Firestore Rules class scoping Asprak).
+1. Jalankan 1 siklus UAT end-to-end pada **Firebase live + Midtrans Sandbox + EAS Development Build fisik** (minimal 1 Aslab, 1 Asprak, 2 Praktikan beda lab/kelas) dan deploy `firestore.rules` + `storage.rules` terbaru.
+2. Sebelum mengaktifkan `backend-ai/server.js` ke jaringan publik, tambahkan verifikasi token `firebase-admin` pada endpoint `POST /predict`.
+3. Putuskan pembaruan paket minor SDK 58 (`npx expo install --check`) saat merilis build APK/AAB produksi berikutnya serta konfirmasi kebijakan `.csv` vs `.xlsx` (`GAP-02`).

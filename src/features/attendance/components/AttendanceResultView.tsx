@@ -24,6 +24,7 @@ export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
   const { record, session, fineInvoice } = result;
   const punctuality = record.attendanceStatus || 'ON_TIME';
   const isLate = punctuality === 'LATE';
+  const isExcused = punctuality === 'EXCUSED';
   const moduleLabel = [session.moduleCode, session.moduleTitle]
     .filter(Boolean)
     .join(' · ');
@@ -41,9 +42,13 @@ export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
         <AppCard padding="lg" style={styles.card}>
           <View style={styles.heroCenter}>
             <SuccessCheckmark tone={isLate ? 'warning' : 'success'} />
-            <Text style={styles.heroTitle}>Presensi Berhasil Dicatat</Text>
+            <Text style={styles.heroTitle}>
+              {isExcused ? 'Izin Terverifikasi — Bebas Denda' : 'Presensi Berhasil Dicatat'}
+            </Text>
             <Text style={styles.heroSubtitle}>
-              {isLate
+              {isExcused
+                ? 'Pengajuan izin Anda sudah disetujui asisten sehingga tercatat dengan status Izin (bebas denda keterlambatan).'
+                : isLate
                 ? `Kehadiran tersimpan dengan catatan terlambat ${record.lateMinutes ?? 1} menit.`
                 : 'Kehadiran Anda telah terverifikasi dan tercatat ke sistem.'}
             </Text>

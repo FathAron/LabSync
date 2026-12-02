@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radius, spacing, theme } from '../styles/theme';
+import { useRouter, type Href } from 'expo-router';
+import { useApp } from '../context/AppContext';
+import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../styles/theme';
 import type { Session } from '../types/models';
 
 export interface AppNotificationItem {
@@ -41,8 +43,8 @@ interface NotificationModalProps {
   notificationList?: AppNotificationItem[];
 }
 
-const STORAGE_KEY_CLEARED = 'labsync:notifications:cleared_v1';
-const STORAGE_KEY_READ = 'labsync:notifications:read_v1';
+const STORAGE_KEY_CLEARED_PREFIX = 'labsync:notifications:cleared_v1';
+const STORAGE_KEY_READ_PREFIX = 'labsync:notifications:read_v1';
 
 // ==========================================
 // SWIPEABLE NOTIFICATION ITEM (GESER KE KANAN)
@@ -287,42 +289,51 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   notificationList = [],
 }) => {
   const { height } = useWindowDimensions();
+  const router = useRouter();
+  const { currentUser, currentRole } = useApp();
+
+  const uidScope = currentUser?.uid || 'guest';
+  const clearedStorageKey = `${STORAGE_KEY_CLEARED_PREFIX}:${uidScope}`;
+  const readStorageKey = `${STORAGE_KEY_READ_PREFIX}:${uidScope}`;
 
   const [clearedIds, setClearedIds] = useState<string[]>([]);
   const [readIds, setReadIds] = useState<string[]>([]);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
-  // Muat status persisten dari AsyncStorage
+  // Muat status persisten per akun dari AsyncStorage
   useEffect(() => {
     let isMounted = true;
     const loadState = async () => {
       try {
         const [savedCleared, savedRead] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEY_CLEARED),
-          AsyncStorage.getItem(STORAGE_KEY_READ),
+          AsyncStorage.getItem(clearedStorageKey),
+          AsyncStorage.getItem(readStorageKey),
         ]);
         if (!isMounted) return;
-        if (savedCleared) setClearedIds(JSON.parse(savedCleared));
-        if (savedRead) setReadIds(JSON.parse(savedRead));
+        setClearedIds(savedCleared ? JSON.parse(savedCleared) : []);
+        setReadIds(savedRead ? JSON.parse(savedRead) : []);
       } catch {
-        // fallback to memory
+        if (isMounted) {
+          setClearedIds([]);
+          setReadIds([]);
+        }
       }
     };
     void loadState();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [clearedStorageKey, readStorageKey]);
 
   // Simpan ke AsyncStorage setiap kali ada pembaruan
   const persistCleared = (ids: string[]) => {
     setClearedIds(ids);
-    AsyncStorage.setItem(STORAGE_KEY_CLEARED, JSON.stringify(ids)).catch(() => {});
+    AsyncStorage.setItem(clearedStorageKey, JSON.stringify(ids)).catch(() => {});
   };
 
   const persistRead = (ids: string[]) => {
     setReadIds(ids);
-    AsyncStorage.setItem(STORAGE_KEY_READ, JSON.stringify(ids)).catch(() => {});
+    AsyncStorage.setItem(readStorageKey, JSON.stringify(ids)).catch(() => {});
   };
 
   // Gabungkan session yang sedang ACTIVE sebagai live notification
@@ -336,9 +347,14 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       }`,
       time: session.openedAt || 'Baru saja',
       sessionId: session.id,
-      url: `/student/attendance?sessionId=${session.id}`,
+      url:
+        currentRole === 'assistant'
+          ? `/assistant/qr/${session.id}`
+          : session.attendanceOpen
+          ? `/student/scanner?sessionId=${session.id}`
+          : '/student',
     }));
-  }, [activeSessions]);
+  }, [activeSessions, currentRole]);
 
   const allNotifications = useMemo(() => {
     const uniqueMap = new Map<string, AppNotificationItem>();
@@ -408,8 +424,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
   const handleItemPress = (item: AppNotificationItem) => {
     setWarningMessage(null);
-    // Menandai notifikasi sebagai dibaca dan TETAP berada di modal notifikasi
     handleMarkOneRead(item.id);
+    if (item.url) {
+      onClose();
+      router.push(item.url as Href);
+    }
   };
 
   if (!visible) return null;
@@ -544,6 +563,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.overlay,
   },
   sheet: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,

@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing, theme } from '../styles/theme';
+import { getJakartaTodayString, parseJakartaDate } from '../utils/dateUtils';
 
 interface WeeklyCalendarStripProps {
   selectedDate: string; // YYYY-MM-DD
@@ -28,35 +29,48 @@ const MONTH_NAMES = [
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
+const buildUtcDateFromYmd = (ymd: string): Date => {
+  const parts = parseJakartaDate(ymd);
+  if (parts) {
+    return new Date(Date.UTC(parts.year, parts.monthIndex, parts.day));
+  }
+  const todayParts = parseJakartaDate(getJakartaTodayString());
+  if (todayParts) {
+    return new Date(Date.UTC(todayParts.year, todayParts.monthIndex, todayParts.day));
+  }
+  return new Date();
+};
+
+const formatUtcDateYmd = (d: Date): string =>
+  `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+
 const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
   selectedDate,
   onSelectDate,
   sessionDates = [],
   onReset,
 }) => {
-  // Hitung rentang 7 hari (Senin sampai Minggu) dari selectedDate
+  // Hitung rentang 7 hari (Senin sampai Minggu) berbasis kalender Asia/Jakarta
   const { weekDays, weekRangeLabel } = useMemo(() => {
-    const base = new Date(selectedDate);
-    const validBase = Number.isNaN(base.getTime()) ? new Date() : base;
+    const validBase = buildUtcDateFromYmd(selectedDate);
 
     // Tentukan hari dalam minggu (0 = Min, 1 = Sen, dst)
-    const dayOfWeek = validBase.getDay();
-    // Jadikan Senin sebagai hari pertama (offset = dayOfWeek === 0 ? 6 : dayOfWeek - 1)
+    const dayOfWeek = validBase.getUTCDay();
     const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
 
-    const monday = new Date(validBase);
-    monday.setDate(validBase.getDate() + mondayOffset);
+    const monday = new Date(validBase.getTime());
+    monday.setUTCDate(validBase.getUTCDate() + mondayOffset);
 
     const days = [];
     for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
+      const d = new Date(monday.getTime());
+      d.setUTCDate(monday.getUTCDate() + i);
 
-      const year = d.getFullYear();
-      const month = d.getMonth();
-      const dateNum = d.getDate();
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth();
+      const dateNum = d.getUTCDate();
       const iso = `${year}-${pad(month + 1)}-${pad(dateNum)}`;
-      const dayName = DAY_NAMES[d.getDay()];
+      const dayName = DAY_NAMES[d.getUTCDay()];
 
       days.push({
         iso,
@@ -77,23 +91,18 @@ const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
   }, [selectedDate]);
 
   const handlePrevWeek = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() - 7);
-    const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    onSelectDate(iso);
+    const d = buildUtcDateFromYmd(selectedDate);
+    d.setUTCDate(d.getUTCDate() - 7);
+    onSelectDate(formatUtcDateYmd(d));
   };
 
   const handleNextWeek = () => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + 7);
-    const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    onSelectDate(iso);
+    const d = buildUtcDateFromYmd(selectedDate);
+    d.setUTCDate(d.getUTCDate() + 7);
+    onSelectDate(formatUtcDateYmd(d));
   };
 
-  const todayIso = useMemo(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  }, []);
+  const todayIso = useMemo(() => getJakartaTodayString(), []);
 
   return (
     <View style={styles.container}>

@@ -23,32 +23,41 @@ Berdasarkan evaluasi menyeluruh terhadap codebase (`app/student/attendance.tsx`,
 
 ```text
 Asprak buka Dashboard Praktikum
-  └─> Pilih Sesi (PENDING) -> Klik "Mulai Praktikum"
-        └─> POST /api/attendance/challenge { sessionId, startSession: true }
-              ├─> Transisi atomik sessions/{id}: PENDING -> ACTIVE
+  └─> Pilih Sesi (PENDING) -> Klik "Buka Sesi"
+        └─> sessions/{id}: PENDING -> ACTIVE, attendanceOpen: false (Mahasiswa belum bisa absen)
+        └─> Listener watchSessions mengirim push notif sesi dibuka ke kelas target
+  └─> Klik "Buka Presensi" / "Kelola QR & Kode" (/assistant/qr/[sessionId])
+        └─> GET /api/attendance/challenge/:sessionId (cek status tanpa auto-open)
+        └─> Klik "Buka Presensi (Terbitkan QR & Kode)" -> POST /api/attendance/challenge
+              ├─> Transisi atomik sessions/{id}: attendanceOpen = true (startSession jika masih PENDING)
               ├─> Terbitkan QR Token kriptografis (TTL 60 detik + overlap 15 detik)
-              ├─> Terbitkan Kode Manual 6 Digit (TTL 5 menit)
-              └─> Listener WatchSessions mengirim push notif ke kelas target
+              └─> Terbitkan Kode Manual 6 Digit (TTL 5 menit)
         └─> Layar Proyektor / Monitoring Asprak (/assistant/qr/[sessionId])
               ├─> Render SVG QR Code resolusi tinggi pada quiet zone putih
               ├─> Auto-refresh QR setiap ~60 detik tanpa flicker
               ├─> Kode 6 digit + tombol Salin + Regenerate + countdown
-              └─> Monitoring real-time: Tepat Waktu, Terlambat, Izin, Belum Hadir
+              ├─> Monitoring real-time: Tepat Waktu, Terlambat, Izin, Belum Hadir
+              ├─> Opsional: Klik "Kunci / Tutup Presensi" -> POST /api/attendance/challenge/close
+              │     └─> attendanceOpen: false & challenge: PAUSED (sesi tetap ACTIVE)
+              └─> Akhir sesi: Klik "Tutup Sesi Praktikum" -> POST /api/attendance/session/close
+                    └─> status: CLOSED, attendanceOpen: false, token QR & kode manual langsung nonaktif
 ```
 
 ### Alur Praktikan (Student)
 
 ```text
 Praktikan buka Beranda (/student)
-  ├─> Klik "SCAN QR PRESENSI" (/student/scanner)
-  │     └─> Expo CameraView (barcodeTypes: ['qr']) + flash + animasi scan line
-  │     └─> Validasi format `labsync://attendance?v=2&s=...&t=...`
-  ├─> ATAU Klik "Masukkan Kode Presensi 6 Digit" (/student/attendance)
-  │     └─> Input 6 kotak angka (auto-focus, auto-advance, paste-aware)
-  └─> POST /api/attendance/verify
-        └─> Backend cek token/kode, masa berlaku, status ACTIVE, peran student, kelas/lab, duplikasi
+  ├─> Jika status ACTIVE namun attendanceOpen !== true: tombol tetap nonaktif ("Menunggu QR / Kode Dibuka")
+  ├─> Jika status ACTIVE & attendanceOpen === true:
+  │     ├─> Klik "SCAN QR PRESENSI" (/student/scanner)
+  │     │     └─> Expo CameraView (barcodeTypes: ['qr']) + flash + animasi scan line
+  │     │     └─> Validasi format `labsync://attendance?v=2&s=...&t=...`
+  │     └─> ATAU Klik "Masukkan Kode Presensi 6 Digit" (/student/attendance)
+  │           └─> Input 6 kotak angka (auto-focus, auto-advance, paste-aware)
+  └─> Ambil GPS akurat + POST /api/attendance/verify
+        └─> Backend cek token/kode, masa berlaku, status ACTIVE & attendanceOpen === true, geofence, kelas/lab, duplikasi
         └─> Tampilkan Confirm Sheet (mata kuliah, lab, asprak, estimasi ON_TIME / LATE / EXCUSED)
-              └─> Klik "Konfirmasi Hadir" -> POST /api/attendance/submit
+              └─> Klik "Konfirmasi Hadir" -> Re-validasi GPS + POST /api/attendance/submit
                     └─> Transaksi atomik: attendance/${sessionId}_${uid} + fineInvoices jika LATE
                     └─> Layar Sukses dengan animasi checkmark, rincian, dan tombol Dashboard / Riwayat
 ```
@@ -59,11 +68,16 @@ Praktikan buka Beranda (/student)
 
 | Method & Path | Role | Deskripsi |
 | --- | --- | --- |
-| `POST /api/attendance/challenge` | Assistant (assigned) | Mengaktifkan sesi `PENDING -> ACTIVE` (opsional `startSession`), menerbitkan/memutar QR token & kode manual. |
-| `GET /api/attendance/challenge/:sessionId` | Assistant (assigned) | Mengambil tantangan QR/kode aktif beserta statistik kehadiran sesi. |
-| `POST /api/attendance/session/close` | Assistant (assigned) | Menutup sesi dan langsung menonaktifkan challenge QR maupun kode manual. |
-| `POST /api/attendance/verify` | Student (eligible) | Memvalidasi QR payload atau kode 6 digit sebelum konfirmasi final praktikan. |
-| `POST /api/attendance/submit` | Student (eligible) | Menyimpan `attendance/${sessionId}_${uid}` secara atomik dengan server timestamp dan evaluasi keterlambatan/denda. |
+| `GET /api/attendance/health` | Public | Health check server presensi (`{ ok: true, service: 'labsync-attendance', status: 'UP' }`). |
+| `POST /api/attendance/challenge` | Assistant (assigned) | Membuka gerbang presensi (`attendanceOpen: true`, opsional `startSession` `PENDING -> ACTIVE`), menerbitkan/memutar QR token & kode manual. |
+| `GET /api/attendance/challenge/:sessionId` | Assistant (assigned) | Mengambil status gerbang presensi (`attendanceOpen`), tantangan aktif (atau `null` jika terkunci), serta statistik kehadiran sesi. |
+| `POST /api/attendance/challenge/close` | Assistant (assigned) | Mengunci gerbang presensi sementara (`attendanceOpen: false`, challenge `PAUSED`) tanpa menutup sesi `ACTIVE`. |
+| `POST /api/attendance/session/close` | Assistant (assigned) | Menutup sesi (`CLOSED`) dan langsung menonaktifkan challenge QR maupun kode manual. |
+| `POST /api/attendance/verify` | Student (eligible) | Memvalidasi QR payload atau kode 6 digit + GPS geofence sebelum konfirmasi final praktikan (menolak `409 ATTENDANCE_NOT_OPEN` jika terkunci). |
+| `POST /api/attendance/submit` | Student (eligible) | Re-validasi & menyimpan `attendance/${sessionId}_${uid}` secara atomik dengan server timestamp dan evaluasi keterlambatan/denda. |
+| `POST /api/attendance/leave-attachments` | Signed-in User | Fallback upload lampiran izin (PDF/JPG/PNG/WEBP <= 10 MB) ke penyimpanan lokal backend saat Firebase Storage gagal/belum aktif. |
+| `GET /api/attendance/leave-attachments/file/:fileId?token=...` | Token-scoped | Mengunduh lampiran fallback menggunakan `readToken` per-file. |
+| `DELETE /api/attendance/leave-attachments/:fileId` | Owner (`ownerUid`) | Menghapus lampiran orphan milik pengunggah. |
 
 ---
 

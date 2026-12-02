@@ -69,9 +69,9 @@ const isExpoNativeModuleAvailable = (moduleName: string): boolean => {
       return Boolean(core.requireOptionalNativeModule(moduleName));
     }
   } catch {
-    // Lanjut ke fallback try/catch require di pemanggil
+    // Lanjut ke fallback aman
   }
-  return true;
+  return false;
 };
 
 let cachedSvgChecked = false;

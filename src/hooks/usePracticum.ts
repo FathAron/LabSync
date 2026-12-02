@@ -370,7 +370,7 @@ export const usePracticum = (): UsePracticumResult => {
 
     if (userRole === 'student') {
       const studentClass = currentUser?.classCode || currentUser?.className;
-      if (!studentClass) return sessions;
+      if (!studentClass) return [];
       return sessions.filter((session) => {
         const targetClass = session.targetClassCode || session.mainClass || session.className;
         return isClassMatching(studentClass, targetClass);

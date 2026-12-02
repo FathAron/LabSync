@@ -1,15 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
   Modal,
   Platform,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 
@@ -47,6 +47,7 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
 }) => {
   const [creating, setCreating] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
   const [webLoading, setWebLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [checkoutData, setCheckoutData] =
@@ -103,27 +104,32 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
   }, [visible, invoice, createCheckoutTransaction]);
 
   const handleSyncStatus = useCallback(async () => {
+    if (syncingRef.current) return;
     const targetOrderId = checkoutData?.orderId || invoice?.latestOrderId;
     if (!targetOrderId) {
       onClose();
       return;
     }
 
+    syncingRef.current = true;
     setSyncing(true);
     setErrorMessage(null);
-    const res = await syncTransactionStatus(targetOrderId);
-    setSyncing(false);
+    try {
+      const res = await syncTransactionStatus(targetOrderId);
+      if (!res.ok || !res.data) {
+        setErrorMessage(
+          res.message || 'Gagal menyinkronkan status transaksi dari backend.'
+        );
+        return;
+      }
 
-    if (!res.ok || !res.data) {
-      setErrorMessage(
-        res.message || 'Gagal menyinkronkan status transaksi dari backend.'
-      );
-      return;
-    }
-
-    onPaymentResult?.(res.data);
-    if (res.data.status === 'success' || res.data.status === 'failed') {
-      onClose();
+      onPaymentResult?.(res.data);
+      if (res.data.status === 'success' || res.data.status === 'failed') {
+        onClose();
+      }
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
     }
   }, [
     checkoutData?.orderId,
@@ -454,7 +460,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   syncButton: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.accent,
   },
   secondaryButton: {
     backgroundColor: colors.surfaceMuted,
