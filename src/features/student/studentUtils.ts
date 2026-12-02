@@ -1,5 +1,6 @@
 // TASK-04 - Helper modul praktikan.
 
+import { isClassMatching } from '../../utils/classUtils';
 import { colors } from './studentTokens';
 import type {
   AttendanceInfo,
@@ -353,6 +354,24 @@ export const sortSessions = (list: SessionInfo[]): SessionInfo[] =>
     if (rank !== 0) return rank;
     return sessionSortValue(a) - sessionSortValue(b);
   });
+
+// Isolasi jadwal praktikan berdasarkan kelas terstandar (tanpa fallback membocorkan semua kelas).
+export const filterSessionsForStudent = (
+  sessions: SessionInfo[],
+  student: Pick<StudentInfo, 'className' | 'classCode'> | null
+): SessionInfo[] => {
+  if (!student) return [];
+  const studentIdentity = student.classCode || student.className;
+  if (!String(studentIdentity || '').trim()) return [];
+
+  const filtered = sessions.filter((session) => {
+    const targetClass =
+      session.targetClassCode || session.mainClass || session.className;
+    return isClassMatching(studentIdentity, targetClass);
+  });
+
+  return sortSessions(filtered);
+};
 
 export const interpretRecordResult = (result: unknown): { ok: boolean; message: string } => {
   if (result === false || result === null) {
