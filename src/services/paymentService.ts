@@ -14,6 +14,7 @@ import type {
   PaymentTransaction,
 } from '../types/models';
 
+import { resolveBackendBaseUrl } from '../utils/backendUrl';
 import { auth, db, isFirebaseConfigured } from './firebaseConfig';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -83,10 +84,11 @@ const makeSuccess = <T>(message: string, data: T): ApiResponse<T> => ({
   data,
 });
 
-const getPaymentApiBaseUrl = (): string => {
-  const raw = process.env.EXPO_PUBLIC_PAYMENT_API_URL?.trim() || '';
-  return raw.replace(/\/+$/, '');
-};
+const getPaymentApiBaseUrl = (): string =>
+  resolveBackendBaseUrl(
+    process.env.EXPO_PUBLIC_PAYMENT_API_URL,
+    process.env.EXPO_PUBLIC_ATTENDANCE_API_URL
+  );
 
 const mapHttpErrorCode = (status: number): ApiErrorCode => {
   if (status === 401) return 'UNAUTHENTICATED';

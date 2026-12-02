@@ -15,12 +15,19 @@ import { AppButton, AppCard } from '../../src/components/ui';
 import { QrManualCodeInput } from '../../src/features/attendance/components/QrManualCodeInput';
 import { QrAttendanceConfirmSheet } from '../../src/features/attendance/components/QrAttendanceConfirmSheet';
 import { AttendanceResultView } from '../../src/features/attendance/components/AttendanceResultView';
+import {
+  GeofenceStatusCard,
+  issueFromAttendanceApiError,
+  issueFromLocationFailure,
+  type GeofenceUiIssue,
+} from '../../src/features/attendance/components/GeofenceStatusCard';
 import { useStudentModule } from '../../src/features/student/useStudentModule';
 import { useApp } from '../../src/context/AppContext';
 import {
   submitStudentAttendanceChallenge,
   verifyStudentAttendanceChallenge,
 } from '../../src/services/attendanceQrService';
+import { getVerifiedAttendanceLocation } from '../../src/services/locationService';
 import type {
   AttendanceSubmitResult,
   AttendanceVerifyResult,
@@ -49,8 +56,10 @@ export default function StudentManualAttendanceScreen() {
 
   const [manualCode, setManualCode] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [retryingGeofence, setRetryingGeofence] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [geofenceIssue, setGeofenceIssue] = useState<GeofenceUiIssue | null>(null);
   const [verifiedChallenge, setVerifiedChallenge] =
     useState<AttendanceVerifyResult | null>(null);
   const [submitResult, setSubmitResult] =
@@ -58,7 +67,7 @@ export default function StudentManualAttendanceScreen() {
 
   const isCodeComplete = manualCode.replace(/\D/g, '').length === 6;
 
-  const handleVerifyCode = async () => {
+  const verifyCodeWithGeofence = async (isRetry = false) => {
     const clean = manualCode.replace(/\D/g, '');
     if (clean.length !== 6) {
       setErrorText('Masukkan lengkap 6 digit kode presensi dari Asprak.');
@@ -66,27 +75,47 @@ export default function StudentManualAttendanceScreen() {
     }
 
     setErrorText(null);
-    setVerifying(true);
+    if (isRetry) setRetryingGeofence(true);
+    else setVerifying(true);
+
     try {
+      // 1. Ambil koordinat GPS terbaru dengan akurasi tinggi
+      const locRes = await getVerifiedAttendanceLocation();
+      if (!locRes.ok) {
+        setGeofenceIssue(issueFromLocationFailure(locRes));
+        return;
+      }
+
+      // 2. Verifikasi kode 6 digit + radius geofence di backend
       const res = await verifyStudentAttendanceChallenge({
         method: 'MANUAL_CODE',
         manualCode: clean,
         sessionId: targetSessionId,
+        location: locRes.location,
       });
 
       if (!res.ok || !res.data) {
+        const geoErr = issueFromAttendanceApiError(res);
+        if (geoErr) {
+          setGeofenceIssue(geoErr);
+          return;
+        }
+        setGeofenceIssue(null);
         setErrorText(res.message || 'Kode presensi tidak valid.');
         return;
       }
 
       if (res.data.alreadyAttended) {
+        setGeofenceIssue(null);
         setErrorText('Anda sudah tercatat hadir pada sesi praktikum ini.');
         return;
       }
 
+      setGeofenceIssue(null);
       setVerifiedChallenge(res.data);
     } finally {
       setVerifying(false);
+      setRetryingGeofence(false);
     }
   };
 
@@ -94,21 +123,36 @@ export default function StudentManualAttendanceScreen() {
     if (!verifiedChallenge || submitting) return;
     setSubmitting(true);
     try {
+      // Validasi ulang koordinat GPS segar sebelum submit akhir
+      const freshLoc = await getVerifiedAttendanceLocation();
+      if (!freshLoc.ok) {
+        setVerifiedChallenge(null);
+        setGeofenceIssue(issueFromLocationFailure(freshLoc));
+        return;
+      }
+
       const res = await submitStudentAttendanceChallenge({
         method: 'MANUAL_CODE',
         manualCode: manualCode.replace(/\D/g, ''),
         sessionId: verifiedChallenge.sessionId,
         notes,
+        location: freshLoc.location,
       });
 
       if (!res.ok || !res.data) {
-        showToast(res.message || 'Presensi gagal disimpan.', 'error');
         setVerifiedChallenge(null);
+        const geoErr = issueFromAttendanceApiError(res);
+        if (geoErr) {
+          setGeofenceIssue(geoErr);
+          return;
+        }
+        showToast(res.message || 'Presensi gagal disimpan.', 'error');
         setErrorText(res.message);
         return;
       }
 
       setVerifiedChallenge(null);
+      setGeofenceIssue(null);
       setSubmitResult(res.data);
     } finally {
       setSubmitting(false);
@@ -125,6 +169,33 @@ export default function StudentManualAttendanceScreen() {
           onGoPayments={() => router.replace('/student/payments')}
         />
       </View>
+    );
+  }
+
+  if (geofenceIssue) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          styles.geofenceScreen,
+          {
+            paddingTop: Math.max(insets.top + spacing.lg, spacing.xl),
+            paddingBottom: Math.max(insets.bottom + spacing.xxl, 96),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <GeofenceStatusCard
+          issue={geofenceIssue}
+          retrying={retryingGeofence}
+          onRetry={() => {
+            void verifyCodeWithGeofence(true);
+          }}
+          onBack={() => {
+            setGeofenceIssue(null);
+            router.back();
+          }}
+        />
+      </ScrollView>
     );
   }
 
@@ -188,15 +259,15 @@ export default function StudentManualAttendanceScreen() {
             />
 
             <AppButton
-              label={verifying ? 'Memeriksa Kode...' : 'Verifikasi & Lanjutkan'}
-              variant="primary"
+              label={verifying ? 'Memeriksa Kode & Lokasi GPS...' : 'Verifikasi & Lanjutkan'}
+              variant="accent"
               size="lg"
               fullWidth
               icon="checkmark-circle-outline"
               loading={verifying}
               disabled={!isCodeComplete}
               onPress={() => {
-                void handleVerifyCode();
+                void verifyCodeWithGeofence(false);
               }}
             />
 
@@ -223,7 +294,7 @@ export default function StudentManualAttendanceScreen() {
           <View style={styles.infoNote}>
             <Ionicons name="shield-checkmark-outline" size={16} color={colors.textMuted} />
             <Text style={styles.infoNoteText}>
-              Kode presensi hanya berlaku sekitar 5 menit dan waktu kehadiran dicatat otomatis menggunakan waktu server.
+              Kode presensi berlaku sekitar 5 menit, memerlukan lokasi GPS dalam radius laboratorium, dan waktu kehadiran dicatat otomatis menggunakan waktu server.
             </Text>
           </View>
         </View>
@@ -246,6 +317,12 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  geofenceScreen: {
+    flexGrow: 1,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
   },
   scrollContent: {
     flexGrow: 1,

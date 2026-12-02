@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import AppModal from '../../../components/AppModal';
 import EmptyState from '../../../components/EmptyState';
+import LabGeofenceMapPreview from './LabGeofenceMapPreview';
 import { getCurrentCoordinates } from '../../../services/locationService';
 import {
   checkLocationPermission,
@@ -517,6 +518,13 @@ const LaboratoryManagementModal = ({
             onChangeText={setRadiusMeters}
             placeholder="50"
             keyboardType="numeric"
+          />
+
+          <LabGeofenceMapPreview
+            name={name}
+            latitudeText={latitude}
+            longitudeText={longitude}
+            radiusText={radiusMeters}
           />
 
           <Field

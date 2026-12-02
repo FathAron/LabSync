@@ -84,6 +84,14 @@ export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
                   : 'QR Code Dinamis'
               }
             />
+            {result.geofence ? (
+              <DetailRow
+                label="Validasi Lokasi GPS"
+                value={`${Math.round(result.geofence.distanceMeters)} m (maks ${Math.round(
+                  result.geofence.radiusMeters
+                )} m) · VALID`}
+              />
+            ) : null}
           </View>
 
           {fineInvoice ? (

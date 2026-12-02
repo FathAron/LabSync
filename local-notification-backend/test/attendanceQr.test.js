@@ -5,10 +5,13 @@ const {
   QR_TTL_MS,
   QR_GRACE_OVERLAP_MS,
   MANUAL_CODE_TTL_MS,
+  MAX_GPS_ACCURACY_METERS,
+  MAX_LOCATION_AGE_MS,
   AttendanceEngineError,
   buildQrPayload,
   parseQrPayload,
   normalizeManualCode,
+  calculateHaversineDistanceMeters,
   createRateLimiter,
   createOrRefreshChallenge,
   closeSessionWithChallenge,
@@ -145,6 +148,17 @@ function createMockDb(seed = {}) {
 const BASE_NOW_MS = Date.parse('2026-12-01T01:10:00.000Z'); // 08:10 WIB (dalam grace period sesi 08:00 + 15m)
 const LATE_NOW_MS = Date.parse('2026-12-01T01:25:00.000Z'); // 08:25 WIB (telat 10 menit lewat grace 15m)
 
+const LAB_LAT = -7.0502;
+const LAB_LNG = 110.4401;
+const latOffsetMeters = (meters) => LAB_LAT + (meters * 180) / (Math.PI * 6371000);
+const makeGpsPoint = (metersFromLab, timestamp = BASE_NOW_MS, accuracyMeters = 12, extra = {}) => ({
+  latitude: latOffsetMeters(metersFromLab),
+  longitude: LAB_LNG,
+  accuracyMeters,
+  timestamp,
+  ...extra,
+});
+
 const createBaseSeed = (overrides = {}) => ({
   users: {
     asprak_1: {
@@ -198,6 +212,9 @@ const createBaseSeed = (overrides = {}) => ({
       id: 'lab_c1',
       name: 'Lab C1',
       roomNumber: 'Ruang 301',
+      latitude: LAB_LAT,
+      longitude: LAB_LNG,
+      radiusMeters: 50,
       gracePeriodMinutes: 15,
       fineAmount: 15000,
       assistantIds: ['asprak_1'],
@@ -267,17 +284,20 @@ describe('QR & Manual Attendance Security Engine', () => {
     assert.equal(challenge.qrPayload.includes('asprak_1'), false);
     assert.equal(challenge.qrPayload.includes('student_1'), false);
 
-    // Student 1 scans QR
+    // Student 1 scans QR inside lab radius
     const verify1 = await verifyAttendanceChallenge({
       db,
       rateLimiter: createRateLimiter(),
       uid: 'student_1',
       method: 'QR',
       qrData: challenge.qrPayload,
+      location: makeGpsPoint(12, BASE_NOW_MS + 5_000),
       nowMs: BASE_NOW_MS + 5_000,
     });
     assert.equal(verify1.alreadyAttended, false);
     assert.equal(verify1.punctuality.attendanceStatus, 'ON_TIME');
+    assert.equal(verify1.geofence.valid, true);
+    assert.ok(verify1.geofence.distanceMeters <= 50);
 
     const submit1 = await submitAttendance({
       db,
@@ -285,10 +305,12 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_1',
       method: 'QR',
       qrData: challenge.qrPayload,
+      location: makeGpsPoint(12, BASE_NOW_MS + 6_000),
       nowMs: BASE_NOW_MS + 6_000,
     });
     assert.equal(submit1.record.id, 'sess_1_student_1');
     assert.equal(submit1.record.attendanceStatus, 'ON_TIME');
+    assert.equal(submit1.record.geofenceStatus, 'VALID');
 
     // Token NOT consumed globally: Student 2 can use the same live QR token
     const submit2 = await submitAttendance({
@@ -297,6 +319,7 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_2',
       method: 'QR',
       qrData: challenge.qrPayload,
+      location: makeGpsPoint(8, BASE_NOW_MS + 10_000),
       nowMs: BASE_NOW_MS + 10_000,
     });
     assert.equal(submit2.record.id, 'sess_1_student_2');
@@ -319,6 +342,7 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_1',
       method: 'MANUAL_CODE',
       manualCode: challenge.manualCode,
+      location: makeGpsPoint(5, BASE_NOW_MS + 3_000),
       nowMs: BASE_NOW_MS + 3_000,
     });
 
@@ -330,6 +354,7 @@ describe('QR & Manual Attendance Security Engine', () => {
           uid: 'student_1',
           method: 'QR',
           qrData: challenge.qrPayload,
+          location: makeGpsPoint(5, BASE_NOW_MS + 4_000),
           nowMs: BASE_NOW_MS + 4_000,
         }),
       (err) => err instanceof AttendanceEngineError && err.code === 'ALREADY_ATTENDED'
@@ -464,6 +489,7 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_1',
       method: 'QR',
       qrData: first.qrPayload,
+      location: makeGpsPoint(15, BASE_NOW_MS + QR_TTL_MS + 5_000),
       nowMs: BASE_NOW_MS + QR_TTL_MS + 5_000,
     });
     assert.equal(overlapOk.record.id, 'sess_1_student_1');
@@ -511,6 +537,7 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_1',
       method: 'MANUAL_CODE',
       manualCode: challenge.manualCode,
+      location: makeGpsPoint(10, LATE_NOW_MS + 1_000),
       nowMs: LATE_NOW_MS + 1_000,
     });
 
@@ -525,6 +552,7 @@ describe('QR & Manual Attendance Security Engine', () => {
       uid: 'student_2',
       method: 'MANUAL_CODE',
       manualCode: challenge.manualCode,
+      location: makeGpsPoint(10, LATE_NOW_MS + 2_000),
       nowMs: LATE_NOW_MS + 2_000,
     });
 
@@ -643,18 +671,237 @@ describe('QR & Manual Attendance Security Engine', () => {
       const ver = await requestJson('POST', '/api/attendance/verify', 'token-student', {
         method: 'QR',
         qrData: ch.body.data.qrPayload,
+        location: makeGpsPoint(15, BASE_NOW_MS),
       });
       assert.equal(ver.status, 200);
       assert.equal(ver.body.data.sessionId, 'sess_1');
+      assert.equal(ver.body.data.geofence.valid, true);
 
       const sub = await requestJson('POST', '/api/attendance/submit', 'token-student', {
         method: 'QR',
         qrData: ch.body.data.qrPayload,
+        location: makeGpsPoint(15, BASE_NOW_MS),
       });
       assert.equal(sub.status, 200);
       assert.equal(sub.body.data.record.id, 'sess_1_student_1');
+      assert.equal(sub.body.data.record.geofenceStatus, 'VALID');
     } finally {
       await new Promise((resolve) => baseServer.close(resolve));
     }
+  });
+
+  it('enforces strict GPS geofencing across boundary, outside points, manual code, re-validation, stale GPS, poor accuracy, mock GPS, and missing lab coords', async () => {
+    const db = createMockDb(createBaseSeed());
+    const ch = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    // 1. Exact radius boundary (<= 50m) passes
+    const dist49 = calculateHaversineDistanceMeters(LAB_LAT, LAB_LNG, latOffsetMeters(49.5), LAB_LNG);
+    assert.ok(dist49 > 49 && dist49 <= 50);
+    const boundaryOk = await verifyAttendanceChallenge({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'QR',
+      qrData: ch.qrPayload,
+      location: makeGpsPoint(49.5, BASE_NOW_MS),
+      nowMs: BASE_NOW_MS + 1_000,
+    });
+    assert.equal(boundaryOk.geofence.status, 'VALID');
+
+    // 2. Slightly outside radius (55m > 50m) rejected for QR
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          location: makeGpsPoint(55, BASE_NOW_MS),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'OUTSIDE_GEOFENCE' && err.extra?.geofence?.status === 'OUTSIDE_GEOFENCE'
+    );
+
+    // 3. Boarding house (1200m) & distant home (25km) rejected for BOTH QR and Manual 6-digit code!
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'MANUAL_CODE',
+          manualCode: ch.manualCode,
+          location: makeGpsPoint(1200, BASE_NOW_MS),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'OUTSIDE_GEOFENCE' && err.extra?.geofence?.distanceMeters > 1000
+    );
+
+    await assert.rejects(
+      () =>
+        submitAttendance({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'MANUAL_CODE',
+          manualCode: ch.manualCode,
+          // Client lies with distanceMeters: 1, server MUST recompute distance (~25km) and reject!
+          location: makeGpsPoint(25000, BASE_NOW_MS, 12, { distanceMeters: 1 }),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'OUTSIDE_GEOFENCE'
+    );
+
+    // Ensure ZERO attendance record was created when geofence failed
+    const failedSnap = await db.collection('attendance').doc('sess_1_student_1').get();
+    assert.equal(failedSnap.exists, false);
+
+    // 4. Missing location, stale GPS (>120s), poor GPS accuracy (>150m), and mocked GPS rejected
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'LOCATION_REQUIRED'
+    );
+
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          location: makeGpsPoint(10, BASE_NOW_MS - MAX_LOCATION_AGE_MS - 5_000),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'LOCATION_STALE'
+    );
+
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          location: makeGpsPoint(10, BASE_NOW_MS, MAX_GPS_ACCURACY_METERS + 50),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'LOW_GPS_ACCURACY'
+    );
+
+    await assert.rejects(
+      () =>
+        submitAttendance({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          location: makeGpsPoint(10, BASE_NOW_MS, 10, { mocked: true }),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'MOCK_LOCATION_DETECTED'
+    );
+
+    // 5. Student was inside during verify, then walked outside (200m) before clicking LANJUTKAN PRESENSI -> submit MUST reject!
+    await assert.rejects(
+      () =>
+        submitAttendance({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: ch.qrPayload,
+          location: makeGpsPoint(200, BASE_NOW_MS + 2_000),
+          nowMs: BASE_NOW_MS + 2_000,
+        }),
+      (err) => err.code === 'OUTSIDE_GEOFENCE'
+    );
+
+    // 6. Custom per-lab radius (e.g. radiusMeters: 120 accepts 95m; missing lab coords blocks attendance)
+    const customDb = createMockDb(
+      createBaseSeed({
+        laboratories: {
+          lab_c1: {
+            id: 'lab_c1',
+            name: 'Lab Custom 120m',
+            latitude: LAB_LAT,
+            longitude: LAB_LNG,
+            radiusMeters: 120,
+            gracePeriodMinutes: 15,
+            assistantIds: ['asprak_1'],
+          },
+        },
+      })
+    );
+    const chCustom = await createOrRefreshChallenge({
+      db: customDb,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+    const okCustom = await submitAttendance({
+      db: customDb,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'MANUAL_CODE',
+      manualCode: chCustom.manualCode,
+      location: makeGpsPoint(95, BASE_NOW_MS + 1_000),
+      nowMs: BASE_NOW_MS + 1_000,
+    });
+    assert.equal(okCustom.geofence.radiusMeters, 120);
+    assert.equal(okCustom.record.geofenceStatus, 'VALID');
+
+    const unconfiguredDb = createMockDb(
+      createBaseSeed({
+        laboratories: {
+          lab_c1: {
+            id: 'lab_c1',
+            name: 'Lab Tanpa GPS',
+            latitude: 0,
+            longitude: 0,
+            radiusMeters: 0,
+            assistantIds: ['asprak_1'],
+          },
+        },
+      })
+    );
+    const chUnconf = await createOrRefreshChallenge({
+      db: unconfiguredDb,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db: unconfiguredDb,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: chUnconf.qrPayload,
+          location: makeGpsPoint(5, BASE_NOW_MS),
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'LAB_GEOFENCE_NOT_CONFIGURED'
+    );
   });
 });

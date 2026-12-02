@@ -176,6 +176,7 @@ const createAttendanceRequestHandler = ({
           qrToken: body.qrToken,
           manualCode: body.manualCode,
           sessionId: body.sessionId,
+          location: body.location,
           nowMs,
         });
         sendJson(res, 200, { ok: true, data: result });

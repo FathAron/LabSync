@@ -6,6 +6,7 @@ import {
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,12 +19,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton, AppCard } from '../../src/components/ui';
 import { QrAttendanceConfirmSheet } from '../../src/features/attendance/components/QrAttendanceConfirmSheet';
 import { AttendanceResultView } from '../../src/features/attendance/components/AttendanceResultView';
+import {
+  GeofenceStatusCard,
+  issueFromAttendanceApiError,
+  issueFromLocationFailure,
+  type GeofenceUiIssue,
+} from '../../src/features/attendance/components/GeofenceStatusCard';
 import { useApp } from '../../src/context/AppContext';
 import {
   parseLabSyncQrPayload,
   submitStudentAttendanceChallenge,
   verifyStudentAttendanceChallenge,
 } from '../../src/services/attendanceQrService';
+import { getVerifiedAttendanceLocation } from '../../src/services/locationService';
 import type {
   AttendanceSubmitResult,
   AttendanceVerifyResult,
@@ -44,8 +52,10 @@ export default function StudentQrScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [retryingGeofence, setRetryingGeofence] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [geofenceIssue, setGeofenceIssue] = useState<GeofenceUiIssue | null>(null);
   const [verifiedChallenge, setVerifiedChallenge] =
     useState<AttendanceVerifyResult | null>(null);
   const [lastScannedQrData, setLastScannedQrData] = useState<string>('');
@@ -91,13 +101,67 @@ export default function StudentQrScannerScreen() {
   const resetScanner = useCallback(() => {
     scanLockRef.current = false;
     setScanError(null);
+    setGeofenceIssue(null);
     setVerifiedChallenge(null);
     setLastScannedQrData('');
   }, []);
 
+  const verifyQrWithGeofence = useCallback(
+    async (rawData: string, isRetry = false) => {
+      if (isRetry) setRetryingGeofence(true);
+      else setVerifying(true);
+      setScanError(null);
+
+      try {
+        // 1. Ambil koordinat GPS terbaru dengan akurasi tinggi
+        const locRes = await getVerifiedAttendanceLocation();
+        if (!locRes.ok) {
+          setGeofenceIssue(issueFromLocationFailure(locRes));
+          return;
+        }
+
+        // 2. Verifikasi token QR + radius geofence di backend
+        const verifyRes = await verifyStudentAttendanceChallenge({
+          method: 'QR',
+          qrData: rawData,
+          sessionId: targetSessionId,
+          location: locRes.location,
+        });
+
+        if (!verifyRes.ok || !verifyRes.data) {
+          const geoErr = issueFromAttendanceApiError(verifyRes);
+          if (geoErr) {
+            setGeofenceIssue(geoErr);
+            return;
+          }
+          setGeofenceIssue(null);
+          setScanError(verifyRes.message || 'QR Code gagal diverifikasi.');
+          return;
+        }
+
+        if (verifyRes.data.alreadyAttended) {
+          setGeofenceIssue(null);
+          setScanError(
+            'Anda sudah tercatat hadir pada sesi praktikum ini sebelumnya.'
+          );
+          return;
+        }
+
+        setGeofenceIssue(null);
+        setVerifiedChallenge(verifyRes.data);
+      } finally {
+        setVerifying(false);
+        setRetryingGeofence(false);
+      }
+    },
+    [targetSessionId]
+  );
+
   const handleBarcodeScanned = useCallback(
     async (result: BarcodeScanningResult) => {
-      if (scanLockRef.current || verifiedChallenge || submitResult) return;
+      if (scanLockRef.current || verifiedChallenge || submitResult || geofenceIssue) {
+        return;
+      }
       const rawData = String(result?.data || '').trim();
       if (!rawData) return;
 
@@ -119,54 +183,46 @@ export default function StudentQrScannerScreen() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
 
-      setVerifying(true);
       setLastScannedQrData(rawData);
-      try {
-        const verifyRes = await verifyStudentAttendanceChallenge({
-          method: 'QR',
-          qrData: rawData,
-          sessionId: targetSessionId,
-        });
-
-        if (!verifyRes.ok || !verifyRes.data) {
-          setScanError(verifyRes.message || 'QR Code gagal diverifikasi.');
-          return;
-        }
-
-        if (verifyRes.data.alreadyAttended) {
-          setScanError(
-            'Anda sudah tercatat hadir pada sesi praktikum ini sebelumnya.'
-          );
-          return;
-        }
-
-        setVerifiedChallenge(verifyRes.data);
-      } finally {
-        setVerifying(false);
-      }
+      await verifyQrWithGeofence(rawData, false);
     },
-    [submitResult, targetSessionId, verifiedChallenge]
+    [geofenceIssue, submitResult, verifiedChallenge, verifyQrWithGeofence]
   );
 
   const handleConfirmSubmit = async (notes: string) => {
     if (!verifiedChallenge || submitting) return;
     setSubmitting(true);
     try {
+      // Validasi ulang koordinat GPS segar sebelum submit akhir
+      const freshLoc = await getVerifiedAttendanceLocation();
+      if (!freshLoc.ok) {
+        setVerifiedChallenge(null);
+        setGeofenceIssue(issueFromLocationFailure(freshLoc));
+        return;
+      }
+
       const res = await submitStudentAttendanceChallenge({
         method: 'QR',
         qrData: lastScannedQrData,
         sessionId: verifiedChallenge.sessionId,
         notes,
+        location: freshLoc.location,
       });
 
       if (!res.ok || !res.data) {
-        showToast(res.message || 'Presensi gagal disimpan.', 'error');
         setVerifiedChallenge(null);
+        const geoErr = issueFromAttendanceApiError(res);
+        if (geoErr) {
+          setGeofenceIssue(geoErr);
+          return;
+        }
+        showToast(res.message || 'Presensi gagal disimpan.', 'error');
         setScanError(res.message);
         return;
       }
 
       setVerifiedChallenge(null);
+      setGeofenceIssue(null);
       setSubmitResult(res.data);
     } finally {
       setSubmitting(false);
@@ -190,6 +246,37 @@ export default function StudentQrScannerScreen() {
           onGoPayments={() => router.replace('/student/payments')}
         />
       </View>
+    );
+  }
+
+  if (geofenceIssue) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          styles.geofenceScreen,
+          {
+            paddingTop: Math.max(insets.top + spacing.lg, spacing.xl),
+            paddingBottom: Math.max(insets.bottom + spacing.xxl, 96),
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <GeofenceStatusCard
+          issue={geofenceIssue}
+          retrying={retryingGeofence}
+          onRetry={() => {
+            if (lastScannedQrData) {
+              void verifyQrWithGeofence(lastScannedQrData, true);
+            } else {
+              resetScanner();
+            }
+          }}
+          onBack={() => {
+            resetScanner();
+            router.back();
+          }}
+        />
+      </ScrollView>
     );
   }
 
@@ -322,7 +409,7 @@ export default function StudentQrScannerScreen() {
 
           <Text style={styles.instructionText}>
             {verifying
-              ? 'Memverifikasi token presensi dengan server...'
+              ? 'Memeriksa QR & memvalidasi posisi GPS di laboratorium...'
               : 'Arahkan kamera ke QR Code presensi dari Asprak'}
           </Text>
         </View>
@@ -393,6 +480,12 @@ const styles = StyleSheet.create({
   resultScreen: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  geofenceScreen: {
+    flexGrow: 1,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
   },
   permissionScreen: {
     flex: 1,

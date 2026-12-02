@@ -37,7 +37,7 @@ export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> =
 
   if (!verified) return null;
 
-  const { session, student, punctuality, method, attendedAtWib } = verified;
+  const { session, student, punctuality, method, attendedAtWib, geofence } = verified;
   const isLate = punctuality.attendanceStatus === 'LATE';
   const isExcused = punctuality.attendanceStatus === 'EXCUSED';
   const moduleLabel = [session.moduleCode, session.moduleTitle]
@@ -105,6 +105,43 @@ export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> =
 
             <Text style={styles.title}>{session.courseName}</Text>
             {moduleLabel ? <Text style={styles.subtitle}>{moduleLabel}</Text> : null}
+
+            {/* STATUS: LOKASI TERVERIFIKASI (GEOFENCING VALID) */}
+            {geofence?.valid ? (
+              <View style={styles.geofenceCard}>
+                <View style={styles.geofenceHeader}>
+                  <View style={styles.geofenceTitleRow}>
+                    <Ionicons
+                      name="shield-checkmark"
+                      size={16}
+                      color={colors.successDark}
+                    />
+                    <Text style={styles.geofenceStatusTitle}>
+                      STATUS: LOKASI TERVERIFIKASI
+                    </Text>
+                  </View>
+                  <View style={styles.geofenceValidPill}>
+                    <Text style={styles.geofenceValidText}>VALID</Text>
+                  </View>
+                </View>
+
+                <View style={styles.geofenceRows}>
+                  <Text style={styles.geofenceRowText}>
+                    Lab: <Text style={styles.geofenceBold}>{geofence.laboratoryName}</Text>
+                  </Text>
+                  <Text style={styles.geofenceRowText}>
+                    GPS:{' '}
+                    <Text style={styles.geofenceBold}>
+                      Aktif{typeof geofence.accuracyMeters === 'number' ? ` (±${geofence.accuracyMeters} m)` : ''}
+                    </Text>{' '}
+                    · Jarak:{' '}
+                    <Text style={styles.geofenceBold}>
+                      {Math.round(geofence.distanceMeters)} m / {Math.round(geofence.radiusMeters)} m
+                    </Text>
+                  </Text>
+                </View>
+              </View>
+            ) : null}
 
             {/* Detail Sesi */}
             <View style={styles.metaCard}>
@@ -183,8 +220,8 @@ export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> =
                 style={styles.cancelBtn}
               />
               <AppButton
-                label={submitting ? 'Menyimpan...' : 'Konfirmasi Hadir'}
-                variant="primary"
+                label={submitting ? 'Memvalidasi Lokasi & Menyimpan...' : 'LANJUTKAN PRESENSI'}
+                variant="accent"
                 icon="checkmark-circle-outline"
                 loading={submitting}
                 onPress={() => onConfirm(notes)}
@@ -256,6 +293,52 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
     lineHeight: 25,
+  },
+  geofenceCard: {
+    backgroundColor: colors.successSoft,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    padding: spacing.md,
+    gap: 6,
+  },
+  geofenceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  geofenceTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+  },
+  geofenceStatusTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.successDark,
+  },
+  geofenceValidPill: {
+    backgroundColor: colors.success,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  geofenceValidText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  geofenceRows: {
+    gap: 2,
+  },
+  geofenceRowText: {
+    fontSize: 12,
+    color: colors.successDark,
+  },
+  geofenceBold: {
+    fontWeight: '800',
   },
   subtitle: {
     fontSize: 13,

@@ -11,6 +11,10 @@ const MANUAL_CODE_TTL_MS = 5 * 60_000; // 5 menit masa berlaku kode 6 digit manu
 const VERIFIED_INTENT_TTL_MS = 2 * 60_000; // Jendela konfirmasi 2 menit setelah verifikasi QR/kode
 const MAX_INVALID_ATTEMPTS = 5;
 const ATTEMPT_WINDOW_MS = 2 * 60_000;
+const MAX_GPS_ACCURACY_METERS = 150;
+const MAX_LOCATION_AGE_MS = 120_000;
+const MAX_LOCATION_FUTURE_SKEW_MS = 60_000;
+const EARTH_RADIUS_METERS = 6371000;
 
 class AttendanceEngineError extends Error {
   constructor(statusCode, code, message, extra = {}) {
@@ -854,6 +858,172 @@ const resolveTargetChallengeAndValidate = async ({
   };
 };
 
+const hasValidGeoCoordinate = (latitude, longitude) =>
+  typeof latitude === 'number' &&
+  typeof longitude === 'number' &&
+  Number.isFinite(latitude) &&
+  Number.isFinite(longitude) &&
+  Math.abs(latitude) <= 90 &&
+  Math.abs(longitude) <= 180 &&
+  !(latitude === 0 && longitude === 0);
+
+const calculateHaversineDistanceMeters = (lat1, lng1, lat2, lng2) => {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return EARTH_RADIUS_METERS * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+};
+
+const evaluateLaboratoryGeofence = ({ labData, sessionData, location, nowMs = Date.now() }) => {
+  const laboratoryId = String(labData?.id || sessionData?.laboratoryId || '').trim();
+  const laboratoryName = String(
+    labData?.name || sessionData?.laboratoryName || sessionData?.room || 'Laboratorium'
+  ).trim();
+
+  const labLat = labData ? Number(labData.latitude) : Number.NaN;
+  const labLng = labData ? Number(labData.longitude) : Number.NaN;
+  const radiusMeters = labData ? Number(labData.radiusMeters) : Number.NaN;
+
+  if (
+    !labData ||
+    !hasValidGeoCoordinate(labLat, labLng) ||
+    !Number.isFinite(radiusMeters) ||
+    radiusMeters <= 0
+  ) {
+    throw new AttendanceEngineError(
+      422,
+      'LAB_GEOFENCE_NOT_CONFIGURED',
+      `Koordinat atau radius geofencing untuk ${laboratoryName} belum dikonfigurasi oleh Aslab. Hubungi asisten praktikum.`
+    );
+  }
+
+  if (!location || typeof location !== 'object') {
+    throw new AttendanceEngineError(
+      400,
+      'LOCATION_REQUIRED',
+      'Lokasi GPS Anda belum tersedia. Aktifkan GPS perangkat untuk memverifikasi presensi di laboratorium.'
+    );
+  }
+
+  if (location.mocked === true) {
+    throw new AttendanceEngineError(
+      403,
+      'MOCK_LOCATION_DETECTED',
+      'Sistem mendeteksi penggunaan lokasi simulasi (Mock GPS). Matikan aplikasi fake GPS dan gunakan lokasi asli perangkat.'
+    );
+  }
+
+  const studentLat = Number(location.latitude);
+  const studentLng = Number(location.longitude);
+  if (!hasValidGeoCoordinate(studentLat, studentLng)) {
+    throw new AttendanceEngineError(
+      400,
+      'LOCATION_REQUIRED',
+      'Koordinat GPS perangkat tidak valid. Pastikan GPS aktif dan coba ambil lokasi ulang.'
+    );
+  }
+
+  const rawTs = location.timestamp ?? location.capturedAtMs;
+  const capturedMs =
+    typeof rawTs === 'number'
+      ? rawTs
+      : typeof rawTs === 'string' && rawTs.trim()
+      ? /^\d+$/.test(rawTs.trim())
+        ? Number(rawTs.trim())
+        : Date.parse(rawTs.trim())
+      : Number.NaN;
+
+  if (
+    !Number.isFinite(capturedMs) ||
+    nowMs - capturedMs > MAX_LOCATION_AGE_MS ||
+    capturedMs - nowMs > MAX_LOCATION_FUTURE_SKEW_MS
+  ) {
+    throw new AttendanceEngineError(
+      400,
+      'LOCATION_STALE',
+      'Data lokasi GPS sudah kedaluwarsa. Ambil ulang lokasi terbaru dan coba kembali.'
+    );
+  }
+
+  const rawAccuracy = location.accuracyMeters ?? location.accuracy;
+  const accuracyMeters =
+    typeof rawAccuracy === 'number'
+      ? rawAccuracy
+      : typeof rawAccuracy === 'string' && rawAccuracy.trim()
+      ? Number(rawAccuracy.trim())
+      : Number.NaN;
+
+  if (
+    !Number.isFinite(accuracyMeters) ||
+    accuracyMeters < 0 ||
+    accuracyMeters > MAX_GPS_ACCURACY_METERS
+  ) {
+    throw new AttendanceEngineError(
+      422,
+      'LOW_GPS_ACCURACY',
+      'Lokasi belum cukup akurat. Pastikan GPS aktif dan coba kembali.',
+      {
+        accuracyMeters: Number.isFinite(accuracyMeters)
+          ? Math.round(accuracyMeters)
+          : null,
+        maxAccuracyMeters: MAX_GPS_ACCURACY_METERS,
+      }
+    );
+  }
+
+  const distanceMeters = calculateHaversineDistanceMeters(
+    studentLat,
+    studentLng,
+    labLat,
+    labLng
+  );
+  const roundedDistance = Number(distanceMeters.toFixed(1));
+  const roundedAccuracy = Math.round(accuracyMeters);
+  const validatedAt = new Date(nowMs).toISOString();
+
+  if (distanceMeters > radiusMeters) {
+    const geofencePayload = {
+      status: 'OUTSIDE_GEOFENCE',
+      valid: false,
+      laboratoryId,
+      laboratoryName,
+      distanceMeters: roundedDistance,
+      radiusMeters,
+      accuracyMeters: roundedAccuracy,
+      validatedAt,
+    };
+
+    throw new AttendanceEngineError(
+      403,
+      'OUTSIDE_GEOFENCE',
+      `Anda Belum Berada di Area Laboratorium. Jarak Anda saat ini ${Math.round(
+        distanceMeters
+      )} m dari ${laboratoryName} (maksimal ${Math.round(radiusMeters)} m).`,
+      { geofence: geofencePayload }
+    );
+  }
+
+  return {
+    status: 'VALID',
+    valid: true,
+    laboratoryId,
+    laboratoryName,
+    distanceMeters: roundedDistance,
+    radiusMeters,
+    accuracyMeters: roundedAccuracy,
+    studentLatitude: studentLat,
+    studentLongitude: studentLng,
+    capturedAtIso: new Date(capturedMs).toISOString(),
+    validatedAt,
+  };
+};
+
 const verifyAttendanceChallenge = async ({
   db,
   rateLimiter,
@@ -864,6 +1034,7 @@ const verifyAttendanceChallenge = async ({
   qrToken,
   manualCode,
   sessionId,
+  location = null,
   nowMs = Date.now(),
 }) => {
   const userSnap = await db.collection('users').doc(uid).get();
@@ -987,6 +1158,13 @@ const verifyAttendanceChallenge = async ({
     };
   }
 
+  const geofence = evaluateLaboratoryGeofence({
+    labData,
+    sessionData,
+    location,
+    nowMs,
+  });
+
   // Simpan intent terverifikasi berjangka pendek (2 menit) agar konfirmasi di UI tetap mulus meski QR rotasi otomatis
   await db
     .collection('attendanceChallenges')
@@ -1019,6 +1197,16 @@ const verifyAttendanceChallenge = async ({
       attendanceStatus: punctuality.attendanceStatus,
       lateMinutes: punctuality.lateMinutes,
       potentialFineAmount: punctuality.shouldFine ? fineAmount : 0,
+    },
+    geofence: {
+      status: geofence.status,
+      valid: true,
+      laboratoryId: geofence.laboratoryId,
+      laboratoryName: geofence.laboratoryName,
+      distanceMeters: geofence.distanceMeters,
+      radiusMeters: geofence.radiusMeters,
+      accuracyMeters: geofence.accuracyMeters,
+      validatedAt: geofence.validatedAt,
     },
   };
 };
@@ -1160,6 +1348,14 @@ const submitAttendance = async ({
       };
     }
 
+    // Validasi ulang koordinat GPS & radius laboratorium pada server saat konfirmasi submit presensi
+    const geofence = evaluateLaboratoryGeofence({
+      labData,
+      sessionData,
+      location,
+      nowMs,
+    });
+
     const nowIso = new Date(nowMs).toISOString();
     const attendedAt = formatWibTime(nowMs);
     const hasApprovedLeave = !leaveSnap.empty;
@@ -1190,21 +1386,18 @@ const submitAttendance = async ({
       fineInvoiceId:
         evaluation.attendanceStatus === 'LATE' ? attendanceId : null,
       notes: cleanNotes,
-      laboratoryId: String(sessionData.laboratoryId || ''),
+      laboratoryId: geofence.laboratoryId || String(sessionData.laboratoryId || ''),
+      distanceMeters: Math.round(geofence.distanceMeters),
+      allowedRadiusMeters: Math.round(geofence.radiusMeters),
+      geofenceStatus: 'VALID',
+      locationAccuracyMeters: geofence.accuracyMeters,
+      locationCapturedAt: geofence.capturedAtIso,
+      locationValidatedAt: geofence.validatedAt,
+      studentLatitude: geofence.studentLatitude,
+      studentLongitude: geofence.studentLongitude,
       verificationMethod: resolved.method,
       verifiedByServer: true,
       serverTimestampMs: nowMs,
-      ...(typeof location?.distanceMeters === 'number' &&
-      Number.isFinite(location.distanceMeters)
-        ? { distanceMeters: Math.round(location.distanceMeters) }
-        : {}),
-      ...(typeof location?.accuracyMeters === 'number' &&
-      Number.isFinite(location.accuracyMeters)
-        ? { locationAccuracyMeters: Math.round(location.accuracyMeters) }
-        : {}),
-      ...(location && typeof location === 'object'
-        ? { locationValidatedAt: nowIso }
-        : {}),
     };
 
     tx.set(attendanceRef, record);
@@ -1256,6 +1449,16 @@ const submitAttendance = async ({
       sessionData,
       labData,
       invoiceDoc,
+      geofence: {
+        status: geofence.status,
+        valid: true,
+        laboratoryId: geofence.laboratoryId,
+        laboratoryName: geofence.laboratoryName,
+        distanceMeters: geofence.distanceMeters,
+        radiusMeters: geofence.radiusMeters,
+        accuracyMeters: geofence.accuracyMeters,
+        validatedAt: geofence.validatedAt,
+      },
     };
   });
 
@@ -1281,6 +1484,7 @@ const submitAttendance = async ({
     ok: true,
     record: txResult.record,
     fineInvoice: txResult.invoiceDoc,
+    geofence: txResult.geofence,
     session: sanitizeSessionSummary(targetSessionId, txResult.sessionData, txResult.labData),
     monitoring,
     serverNow: new Date(nowMs).toISOString(),
@@ -1294,7 +1498,12 @@ module.exports = {
   VERIFIED_INTENT_TTL_MS,
   MAX_INVALID_ATTEMPTS,
   ATTEMPT_WINDOW_MS,
+  MAX_GPS_ACCURACY_METERS,
+  MAX_LOCATION_AGE_MS,
   AttendanceEngineError,
+  hasValidGeoCoordinate,
+  calculateHaversineDistanceMeters,
+  evaluateLaboratoryGeofence,
   normalizeClassCode,
   isClassMatching,
   formatWibTime,

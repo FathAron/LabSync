@@ -125,7 +125,7 @@ const SessionCard = ({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={canAttend ? 'Scan QR Presensi' : meta.buttonLabel}
+            accessibilityLabel={canAttend ? 'Catat Presensi (Scan QR)' : meta.buttonLabel}
             accessibilityState={{ disabled: !canAttend }}
             disabled={!canAttend}
             onPress={() => {
@@ -151,7 +151,7 @@ const SessionCard = ({
                 !canAttend && styles.buttonTextDisabled,
               ]}
             >
-              {canAttend ? 'Scan QR Presensi' : meta.buttonLabel}
+              {canAttend ? 'Catat Presensi (Scan QR)' : meta.buttonLabel}
             </Text>
           </Pressable>
 

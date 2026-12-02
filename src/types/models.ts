@@ -425,6 +425,25 @@ export interface AttendanceChallengePayload {
   monitoring: AttendanceMonitoringSummary;
 }
 
+export interface AttendanceLocationPayload {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  timestamp: number;
+  mocked?: boolean;
+}
+
+export interface AttendanceGeofenceSummary {
+  status: 'VALID' | 'OUTSIDE_GEOFENCE';
+  valid: boolean;
+  laboratoryId: string;
+  laboratoryName: string;
+  distanceMeters: number;
+  radiusMeters: number;
+  accuracyMeters: number | null;
+  validatedAt: string;
+}
+
 export interface AttendanceVerifyResult {
   verified: boolean;
   alreadyAttended: boolean;
@@ -444,6 +463,7 @@ export interface AttendanceVerifyResult {
     lateMinutes: number;
     potentialFineAmount: number;
   };
+  geofence?: AttendanceGeofenceSummary;
   existingRecord?: AttendanceRecord;
 }
 
@@ -451,6 +471,7 @@ export interface AttendanceSubmitResult {
   ok: boolean;
   record: AttendanceRecord;
   fineInvoice: FineInvoice | null;
+  geofence?: AttendanceGeofenceSummary;
   session: AttendanceChallengeSessionSummary;
   monitoring: AttendanceMonitoringSummary;
   serverNow: string;

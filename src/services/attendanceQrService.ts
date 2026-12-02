@@ -3,10 +3,13 @@ import {
   parseLabSyncQrPayload,
   type ParsedLabSyncQr,
 } from '../features/attendance/utils/qrPayload';
+import { resolveBackendBaseUrl } from '../utils/backendUrl';
 import type {
   ApiErrorCode,
   ApiResponse,
   AttendanceChallengePayload,
+  AttendanceGeofenceSummary,
+  AttendanceLocationPayload,
   AttendanceSubmitResult,
   AttendanceVerificationMethod,
   AttendanceVerifyResult,
@@ -14,19 +17,19 @@ import type {
 
 export { parseLabSyncQrPayload, type ParsedLabSyncQr };
 
+export interface AttendanceApiErrorDetail {
+  code?: string;
+  geofence?: AttendanceGeofenceSummary;
+  accuracyMeters?: number | null;
+}
+
 const DEFAULT_TIMEOUT_MS = 12_000;
 
-export const resolveAttendanceApiBaseUrl = (): string => {
-  const fromAttendance = String(
-    process.env.EXPO_PUBLIC_ATTENDANCE_API_URL || ''
-  ).trim();
-  const fromPayment = String(
-    process.env.EXPO_PUBLIC_PAYMENT_API_URL || ''
-  ).trim();
-  const raw = fromAttendance || fromPayment;
-  if (!raw) return '';
-  return raw.replace(/\/+$/, '').replace(/\/api\/(attendance|payments)$/i, '');
-};
+export const resolveAttendanceApiBaseUrl = (): string =>
+  resolveBackendBaseUrl(
+    process.env.EXPO_PUBLIC_ATTENDANCE_API_URL,
+    process.env.EXPO_PUBLIC_PAYMENT_API_URL
+  );
 
 const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode => {
   const upper = String(backendCode || '').toUpperCase();
@@ -44,9 +47,14 @@ const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode =>
     }
     return 'CONFLICT';
   }
-  if (status === 400 || status === 410 || status === 429) return 'VALIDATION_ERROR';
-  return 'INTERNAL_ERROR';
-};
+      if (status === 400 || status === 410 || status === 422 || status === 429) {
+        return 'VALIDATION_ERROR';
+      }
+      if (status === 403 && upper === 'OUTSIDE_GEOFENCE') {
+        return 'FORBIDDEN';
+      }
+      return 'INTERNAL_ERROR';
+    };
 
 async function callAttendanceApi<T>(
   path: string,
@@ -134,8 +142,8 @@ async function callAttendanceApi<T>(
       success: false,
       errorCode: 'NETWORK_ERROR',
       message: isAbort
-        ? 'Koneksi ke server presensi terlalu lama. Periksa jaringan Anda.'
-        : 'Tidak dapat terhubung ke server presensi QR. Pastikan backend aktif dan terhubung.',
+        ? `Koneksi ke server presensi (${baseUrl}) terlalu lama. Periksa jaringan Wi-Fi Anda.`
+        : `Tidak dapat terhubung ke server presensi LabSync (${baseUrl}). Pastikan backend berjalan pada jaringan yang sama.`,
     };
   } finally {
     clearTimeout(timeout);
@@ -176,6 +184,7 @@ export const verifyStudentAttendanceChallenge = async (params: {
   qrToken?: string;
   manualCode?: string;
   sessionId?: string;
+  location: AttendanceLocationPayload;
 }): Promise<ApiResponse<AttendanceVerifyResult>> => {
   return callAttendanceApi<AttendanceVerifyResult>('/api/attendance/verify', {
     method: 'POST',
@@ -185,6 +194,7 @@ export const verifyStudentAttendanceChallenge = async (params: {
       qrToken: params.qrToken,
       manualCode: params.manualCode,
       sessionId: params.sessionId,
+      location: params.location,
     },
   });
 };
@@ -196,10 +206,7 @@ export const submitStudentAttendanceChallenge = async (params: {
   manualCode?: string;
   sessionId?: string;
   notes?: string;
-  location?: {
-    distanceMeters?: number;
-    accuracyMeters?: number | null;
-  } | null;
+  location: AttendanceLocationPayload;
 }): Promise<ApiResponse<AttendanceSubmitResult>> => {
   return callAttendanceApi<AttendanceSubmitResult>('/api/attendance/submit', {
     method: 'POST',
@@ -210,7 +217,7 @@ export const submitStudentAttendanceChallenge = async (params: {
       manualCode: params.manualCode,
       sessionId: params.sessionId,
       notes: params.notes,
-      location: params.location ?? undefined,
+      location: params.location,
     },
   });
 };

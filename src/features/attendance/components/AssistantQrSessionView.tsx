@@ -32,7 +32,7 @@ import type {
 } from '../../../types/models';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../../styles/theme';
 import { formatSessionDate } from '../../../utils/dateUtils';
-import { formatDisplayClass } from '../../../utils/classUtils';
+import { formatDisplayClass, isClassMatching } from '../../../utils/classUtils';
 
 interface AssistantQrSessionViewProps {
   sessionId: string;
@@ -53,7 +53,7 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const { showToast } = useApp();
-  const { sessions, getAttendanceForSession, closeSession } = usePracticum();
+  const { sessions, students, getAttendanceForSession, closeSession } = usePracticum();
   const { leaveRequests } = useLeave();
 
   const liveSession: Session | null = useMemo(
@@ -135,10 +135,10 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     [sessionId]
   );
 
-  // Initial load: bila sesi PENDING, minta backend sekaligus startSession -> ACTIVE + terbitkan QR
+  // Initial load: bila sesi belum ACTIVE di Firestore lokal, minta backend startSession -> ACTIVE + terbitkan QR
   useEffect(() => {
     let active = true;
-    const shouldStart = liveSession?.status === 'PENDING';
+    const shouldStart = liveSession?.status !== 'ACTIVE';
 
     const loadInitial = async () => {
       const res = await requestSessionAttendanceChallenge({
@@ -252,11 +252,40 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     );
   };
 
+  const enrolledStudents = useMemo(() => {
+    const classTarget =
+      liveSession?.targetClassCode ||
+      liveSession?.mainClass ||
+      liveSession?.className ||
+      challenge?.session.className ||
+      '';
+    if (!classTarget) return [];
+    return students
+      .filter((stu) =>
+        isClassMatching(stu.classCode || stu.className, classTarget)
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  }, [
+    challenge?.session.className,
+    liveSession?.className,
+    liveSession?.mainClass,
+    liveSession?.targetClassCode,
+    students,
+  ]);
+
+  const absentStudents = useMemo(() => {
+    const coveredUids = new Set<string>();
+    liveAttendees.forEach((rec) => coveredUids.add(rec.studentId));
+    approvedLeaves.forEach((req) => coveredUids.add(req.studentId));
+    return enrolledStudents.filter((stu) => !coveredUids.has(stu.uid));
+  }, [approvedLeaves, enrolledStudents, liveAttendees]);
+
   // Hitung monitoring real-time langsung dari snapshot Firestore + metadata sesi
   const metrics = useMemo(() => {
     const capacity = Math.max(
       0,
-      liveSession?.totalStudents ?? challenge?.session.totalStudents ?? 0
+      liveSession?.totalStudents ?? challenge?.session.totalStudents ?? 0,
+      enrolledStudents.length
     );
     const attendedUids = new Set<string>();
     let onTime = 0;
@@ -284,7 +313,10 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
 
     const present = onTime + late;
     const excused = excusedRecords + approvedExtra;
-    const absent = Math.max(0, capacity - present - excused);
+    const absent =
+      enrolledStudents.length > 0
+        ? absentStudents.length
+        : Math.max(0, capacity - present - excused);
 
     return {
       capacity,
@@ -294,7 +326,14 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
       excused,
       absent,
     };
-  }, [approvedLeaves, challenge?.session.totalStudents, liveAttendees, liveSession?.totalStudents]);
+  }, [
+    absentStudents.length,
+    approvedLeaves,
+    challenge?.session.totalStudents,
+    enrolledStudents.length,
+    liveAttendees,
+    liveSession?.totalStudents,
+  ]);
 
   const sortedRecent = useMemo(
     () =>
@@ -585,6 +624,47 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
                 Belum ada praktikan yang melakukan presensi pada sesi ini.
               </Text>
             )}
+
+            {/* Daftar Praktikan yang Belum Hadir */}
+            <View style={styles.recentBlock}>
+              <Text style={styles.recentHeader}>
+                BELUM HADIR ({absentStudents.length > 0 ? absentStudents.length : metrics.absent})
+              </Text>
+              {absentStudents.length > 0 ? (
+                absentStudents.slice(0, 12).map((stu) => (
+                  <View key={stu.uid} style={styles.recentRow}>
+                    <View style={styles.recentInfo}>
+                      <Text style={styles.recentName} numberOfLines={1}>
+                        {stu.name}
+                      </Text>
+                      <Text style={styles.recentMeta}>
+                        NIM {stu.nim || '-'} · {formatDisplayClass(stu.classCode || stu.className)}
+                      </Text>
+                    </View>
+                    <View style={styles.absentPill}>
+                      <Text style={styles.absentPillText}>Belum Hadir</Text>
+                    </View>
+                  </View>
+                ))
+              ) : enrolledStudents.length > 0 ? (
+                <Text style={styles.allPresentText}>
+                  Seluruh praktikan terdaftar di kelas ini sudah hadir atau memiliki izin disetujui.
+                </Text>
+              ) : (
+                <Text style={styles.emptyRecentText}>
+                  {metrics.absent > 0
+                    ? `${metrics.absent} praktikan belum melakukan presensi.`
+                    : 'Semua praktikan pada sesi ini telah tercatat.'}
+                </Text>
+              )}
+              {absentStudents.length > 12 ? (
+                <Pressable onPress={() => setRecapVisible(true)} style={styles.viewMoreAbsent}>
+                  <Text style={styles.viewMoreAbsentText}>
+                    Lihat {absentStudents.length - 12} praktikan lainnya di Rekap →
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </AppCard>
 
           {/* Session Actions Footer */}
@@ -960,6 +1040,34 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     paddingVertical: spacing.md,
+  },
+  absentPill: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  absentPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  allPresentText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.successDark,
+    paddingVertical: spacing.xs,
+  },
+  viewMoreAbsent: {
+    paddingVertical: spacing.xs + 2,
+    alignItems: 'center',
+  },
+  viewMoreAbsentText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accentDark,
   },
   footerActions: {
     marginTop: spacing.xs,
