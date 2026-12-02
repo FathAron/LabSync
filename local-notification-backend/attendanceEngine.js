@@ -1,0 +1,1316 @@
+const crypto = require('crypto');
+const {
+  DEFAULT_GRACE_PERIOD_MINUTES,
+  evaluatePunctuality,
+  resolveDefaultFineAmount,
+} = require('./lateDetectionEngine');
+
+const QR_TTL_MS = 60_000; // 60 detik masa berlaku QR dinamis
+const QR_GRACE_OVERLAP_MS = 15_000; // Toleransi 15 detik saat rotasi QR otomatis
+const MANUAL_CODE_TTL_MS = 5 * 60_000; // 5 menit masa berlaku kode 6 digit manual
+const VERIFIED_INTENT_TTL_MS = 2 * 60_000; // Jendela konfirmasi 2 menit setelah verifikasi QR/kode
+const MAX_INVALID_ATTEMPTS = 5;
+const ATTEMPT_WINDOW_MS = 2 * 60_000;
+
+class AttendanceEngineError extends Error {
+  constructor(statusCode, code, message, extra = {}) {
+    super(message);
+    this.name = 'AttendanceEngineError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+const normalizeLower = (value) => String(value ?? '').trim().toLowerCase();
+
+const normalizeClassCode = (input) => {
+  if (typeof input !== 'string') return '';
+  let trimmed = input.trim().toUpperCase();
+  if (!trimmed) return '';
+  trimmed = trimmed.replace(/^(KELAS\s+)+/i, '').trim();
+  if (/^[A-F]$/.test(trimmed)) return trimmed;
+  if (/^IF-\d{2}-[A-Z0-9]+$/i.test(trimmed)) return trimmed;
+  if (/^LAB\.?\s+/i.test(trimmed)) return trimmed;
+  return trimmed;
+};
+
+const isClassMatching = (studentClass, sessionClass) => {
+  const normStudent = normalizeClassCode(studentClass);
+  const normSession = normalizeClassCode(sessionClass);
+  if (!normStudent || !normSession) return false;
+  return normStudent === normSession;
+};
+
+const formatWibTime = (ms) => {
+  const wibDate = new Date(ms + 7 * 60 * 60 * 1000);
+  const hours = String(wibDate.getUTCHours()).padStart(2, '0');
+  const minutes = String(wibDate.getUTCMinutes()).padStart(2, '0');
+  return `${hours}:${minutes} WIB`;
+};
+
+const timingSafeMatch = (expected, actual) => {
+  if (typeof expected !== 'string' || typeof actual !== 'string') return false;
+  if (!expected || !actual) return false;
+  const bufA = Buffer.from(expected, 'utf8');
+  const bufB = Buffer.from(actual, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+};
+
+const generateQrToken = () => crypto.randomBytes(24).toString('base64url');
+
+const generateManualCode = (excludedCodes = new Set()) => {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const candidate = String(crypto.randomInt(100000, 1000000));
+    if (!excludedCodes.has(candidate)) {
+      return candidate;
+    }
+  }
+  return String(crypto.randomInt(100000, 1000000));
+};
+
+const buildQrPayload = (sessionId, qrToken) =>
+  `labsync://attendance?v=2&s=${encodeURIComponent(sessionId)}&t=${encodeURIComponent(qrToken)}`;
+
+const parseQrPayload = (rawInput) => {
+  if (typeof rawInput !== 'string') return null;
+  const trimmed = rawInput.trim();
+  if (!trimmed || trimmed.length > 1024) return null;
+
+  // Format 1: URI custom scheme `labsync://attendance?v=2&s=...&t=...`
+  if (trimmed.toLowerCase().startsWith('labsync://')) {
+    try {
+      const parsed = new URL(trimmed);
+      const actionHost = normalizeLower(parsed.hostname);
+      const actionPath = normalizeLower(parsed.pathname);
+      if (actionHost !== 'attendance' && actionPath !== '/attendance') {
+        return null;
+      }
+      const sessionId = String(parsed.searchParams.get('s') || parsed.searchParams.get('sessionId') || '').trim();
+      const qrToken = String(parsed.searchParams.get('t') || parsed.searchParams.get('token') || '').trim();
+      if (!sessionId || !qrToken || qrToken.length < 16) return null;
+      return { sessionId, qrToken };
+    } catch {
+      return null;
+    }
+  }
+
+  // Format 2: JSON payload
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      const sessionId = String(parsed?.s || parsed?.sessionId || '').trim();
+      const qrToken = String(parsed?.t || parsed?.token || parsed?.qrToken || '').trim();
+      if (!sessionId || !qrToken || qrToken.length < 16) return null;
+      return { sessionId, qrToken };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+};
+
+const normalizeManualCode = (rawCode) => {
+  if (typeof rawCode !== 'string' && typeof rawCode !== 'number') return null;
+  const cleaned = String(rawCode).replace(/[\s-]+/g, '').trim();
+  if (!/^\d{6}$/.test(cleaned)) return null;
+  return cleaned;
+};
+
+const createRateLimiter = ({
+  maxAttempts = MAX_INVALID_ATTEMPTS,
+  windowMs = ATTEMPT_WINDOW_MS,
+} = {}) => {
+  const buckets = new Map();
+
+  const pruneKey = (key, nowMs) => {
+    const entries = buckets.get(key) || [];
+    const active = entries.filter((ts) => nowMs - ts < windowMs);
+    if (active.length === 0) {
+      buckets.delete(key);
+    } else {
+      buckets.set(key, active);
+    }
+    return active;
+  };
+
+  return {
+    assertAllowed(key, nowMs = Date.now()) {
+      const active = pruneKey(key, nowMs);
+      if (active.length >= maxAttempts) {
+        const oldest = active[0];
+        const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
+        throw new AttendanceEngineError(
+          429,
+          'RATE_LIMITED',
+          `Terlalu banyak percobaan kode presensi yang salah. Coba lagi dalam ${retryAfterSeconds} detik.`,
+          { retryAfterSeconds }
+        );
+      }
+    },
+    recordFailure(key, nowMs = Date.now()) {
+      const active = pruneKey(key, nowMs);
+      active.push(nowMs);
+      buckets.set(key, active);
+      return Math.max(0, maxAttempts - active.length);
+    },
+    reset(key) {
+      buckets.delete(key);
+    },
+  };
+};
+
+const resolveAssistantAuthorization = (uid, userData, sessionData, laboratoryData) => {
+  if (!userData || normalizeLower(userData.role) !== 'assistant') {
+    return false;
+  }
+
+  const subRole = normalizeLower(userData.assistantRole);
+  if (subRole === 'aslab') {
+    return true;
+  }
+
+  if (String(sessionData.assistantId || '').trim() === uid) {
+    return true;
+  }
+
+  const labId = String(sessionData.laboratoryId || '').trim();
+  const userAssignedLabIds = Array.isArray(userData.assignedLabIds)
+    ? userData.assignedLabIds.map((id) => String(id).trim())
+    : [];
+  if (labId && userAssignedLabIds.includes(labId)) {
+    return true;
+  }
+
+  const labAssistants = Array.isArray(laboratoryData?.assistantIds)
+    ? laboratoryData.assistantIds.map((id) => String(id).trim())
+    : [];
+  if (uid && labAssistants.includes(uid)) {
+    return true;
+  }
+
+  const sessionClassCandidates = [
+    sessionData.targetClassCode,
+    sessionData.groupCode,
+    sessionData.mainClass,
+    sessionData.className,
+    sessionData.class,
+  ]
+    .map((item) => normalizeClassCode(item))
+    .filter(Boolean);
+
+  const userAssignedClasses = Array.isArray(userData.assignedClasses)
+    ? userData.assignedClasses.map((item) => normalizeClassCode(item)).filter(Boolean)
+    : [];
+
+  return sessionClassCandidates.some((cls) => userAssignedClasses.includes(cls));
+};
+
+const resolveStudentEligibility = (uid, userData, sessionData, laboratoryData, classData) => {
+  if (!userData) return false;
+  const role = normalizeLower(userData.role);
+  if (role && role !== 'student' && role !== 'praktikan') {
+    return false;
+  }
+
+  const labStudents = Array.isArray(laboratoryData?.studentIds)
+    ? laboratoryData.studentIds.map((id) => String(id).trim())
+    : [];
+  if (labStudents.includes(uid)) {
+    return true;
+  }
+
+  const classStudents = Array.isArray(classData?.studentIds)
+    ? classData.studentIds.map((id) => String(id).trim())
+    : [];
+  if (classStudents.includes(uid)) {
+    return true;
+  }
+
+  const studentClassCandidates = [
+    userData.classCode,
+    userData.className,
+    userData.class,
+  ].filter(Boolean);
+
+  const sessionClassCandidates = [
+    sessionData.targetClassCode,
+    sessionData.targetClassName,
+    sessionData.groupCode,
+    sessionData.mainClass,
+    sessionData.className,
+    sessionData.class,
+  ].filter(Boolean);
+
+  if (sessionClassCandidates.length === 0) {
+    return true;
+  }
+
+  return studentClassCandidates.some((sc) =>
+    sessionClassCandidates.some((tc) => isClassMatching(sc, tc))
+  );
+};
+
+const resolveEffectivePolicy = (sessionData, labData) => {
+  const gracePeriodMinutes =
+    typeof sessionData?.gracePeriodMinutes === 'number' &&
+    Number.isFinite(sessionData.gracePeriodMinutes) &&
+    sessionData.gracePeriodMinutes >= 0
+      ? sessionData.gracePeriodMinutes
+      : typeof labData?.gracePeriodMinutes === 'number' &&
+          Number.isFinite(labData.gracePeriodMinutes) &&
+          labData.gracePeriodMinutes >= 0
+        ? labData.gracePeriodMinutes
+        : DEFAULT_GRACE_PERIOD_MINUTES;
+
+  const fineAmount =
+    typeof sessionData?.fineAmount === 'number' &&
+    Number.isFinite(sessionData.fineAmount) &&
+    sessionData.fineAmount > 0
+      ? Math.round(sessionData.fineAmount)
+      : typeof labData?.fineAmount === 'number' &&
+          Number.isFinite(labData.fineAmount) &&
+          labData.fineAmount > 0
+        ? Math.round(labData.fineAmount)
+        : resolveDefaultFineAmount();
+
+  return { gracePeriodMinutes, fineAmount };
+};
+
+const sanitizeSessionSummary = (sessionId, sessionData, labData) => ({
+  id: sessionId,
+  courseName: String(sessionData.courseName || 'Praktikum'),
+  courseCode: String(sessionData.courseCode || ''),
+  moduleCode: String(sessionData.moduleCode || ''),
+  moduleTitle: String(sessionData.moduleTitle || ''),
+  className: String(sessionData.className || sessionData.targetClassCode || ''),
+  laboratoryId: String(sessionData.laboratoryId || ''),
+  laboratoryName: String(
+    labData?.name || sessionData.laboratoryName || sessionData.room || 'Laboratorium'
+  ),
+  room: String(sessionData.room || labData?.roomNumber || ''),
+  assistantId: String(sessionData.assistantId || ''),
+  assistantName: String(sessionData.assistantName || 'Asisten Praktikum'),
+  date: String(sessionData.date || ''),
+  day: String(sessionData.day || ''),
+  startTime: String(sessionData.startTime || ''),
+  endTime: String(sessionData.endTime || ''),
+  time: String(sessionData.time || ''),
+  totalStudents: Number(sessionData.totalStudents || 0),
+  status: String(sessionData.status || 'PENDING').toUpperCase(),
+  openedAt: sessionData.openedAt || null,
+  closedAt: sessionData.closedAt || null,
+  gracePeriodMinutes: resolveEffectivePolicy(sessionData, labData).gracePeriodMinutes,
+});
+
+const buildMonitoringSummary = async ({ db, sessionId, sessionData }) => {
+  const [attendanceSnap, leaveSnap] = await Promise.all([
+    db.collection('attendance').where('sessionId', '==', sessionId).get(),
+    db
+      .collection('leaveRequests')
+      .where('sessionId', '==', sessionId)
+      .where('status', '==', 'APPROVED')
+      .get(),
+  ]);
+
+  let onTimeCount = 0;
+  let lateCount = 0;
+  let excusedFromAttendance = 0;
+  const attendedStudentIds = new Set();
+
+  const records = attendanceSnap.docs.map((docSnap) => {
+    const data = docSnap.data() || {};
+    if (data.studentId) attendedStudentIds.add(String(data.studentId));
+    const punctuality = String(data.attendanceStatus || 'ON_TIME').toUpperCase();
+    if (data.status === 'EXCUSED' || punctuality === 'EXCUSED') {
+      excusedFromAttendance += 1;
+    } else if (punctuality === 'LATE') {
+      lateCount += 1;
+    } else {
+      onTimeCount += 1;
+    }
+    return {
+      id: docSnap.id,
+      studentId: String(data.studentId || ''),
+      studentName: String(data.studentName || 'Praktikan'),
+      studentNim: String(data.studentNim || ''),
+      className: String(data.className || ''),
+      attendedAt: String(data.attendedAt || ''),
+      timestamp: String(data.timestamp || ''),
+      attendanceStatus: punctuality,
+      lateMinutes: Number(data.lateMinutes || 0),
+      verificationMethod: String(data.verificationMethod || 'QR'),
+    };
+  });
+
+  records.sort((a, b) => Date.parse(b.timestamp || 0) - Date.parse(a.timestamp || 0));
+
+  let uniqueApprovedLeaveExtras = 0;
+  leaveSnap.docs.forEach((docSnap) => {
+    const sid = String(docSnap.get('studentId') || '');
+    if (sid && !attendedStudentIds.has(sid)) {
+      uniqueApprovedLeaveExtras += 1;
+    }
+  });
+
+  const presentCount = onTimeCount + lateCount;
+  const excusedCount = excusedFromAttendance + uniqueApprovedLeaveExtras;
+  const totalStudents = Math.max(0, Number(sessionData.totalStudents || 0));
+  const absentCount = Math.max(0, totalStudents - presentCount - excusedCount);
+
+  return {
+    totalStudents,
+    presentCount,
+    onTimeCount,
+    lateCount,
+    excusedCount,
+    absentCount,
+    recentAttendees: records.slice(0, 15),
+  };
+};
+
+const createOrRefreshChallenge = async ({
+  db,
+  uid,
+  sessionId,
+  startSession = false,
+  forceRefreshQr = false,
+  regenerateManualCode = false,
+  invalidatePreviousQr = false,
+  nowMs = Date.now(),
+}) => {
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanSessionId) {
+    throw new AttendanceEngineError(400, 'VALIDATION_ERROR', 'ID sesi praktikum wajib disertakan.');
+  }
+
+  // Kumpulkan kode manual aktif dari sesi lain agar tidak bentrok
+  const activeChallengesSnap = await db
+    .collection('attendanceChallenges')
+    .where('status', '==', 'ACTIVE')
+    .get();
+  const usedManualCodes = new Set();
+  activeChallengesSnap.docs.forEach((docSnap) => {
+    if (docSnap.id === cleanSessionId) return;
+    const data = docSnap.data() || {};
+    if (data.manualCode && Number(data.manualExpiresAtMs || 0) > nowMs) {
+      usedManualCodes.add(String(data.manualCode));
+    }
+  });
+
+  const userRef = db.collection('users').doc(uid);
+  const sessionRef = db.collection('sessions').doc(cleanSessionId);
+  const challengeRef = db.collection('attendanceChallenges').doc(cleanSessionId);
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const [userSnap, sessionSnap, challengeSnap] = await Promise.all([
+      tx.get(userRef),
+      tx.get(sessionRef),
+      tx.get(challengeRef),
+    ]);
+
+    if (!userSnap.exists) {
+      throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+    }
+
+    if (!sessionSnap.exists) {
+      throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+    }
+
+    const userData = userSnap.data() || {};
+    const sessionData = sessionSnap.data() || {};
+
+    let labData = null;
+    const labId = String(sessionData.laboratoryId || '').trim();
+    if (labId) {
+      const labSnap = await tx.get(db.collection('laboratories').doc(labId));
+      if (labSnap.exists) labData = labSnap.data() || null;
+    }
+
+    if (!resolveAssistantAuthorization(uid, userData, sessionData, labData)) {
+      throw new AttendanceEngineError(
+        403,
+        'FORBIDDEN',
+        'Hanya asisten yang ditugaskan pada sesi atau laboratorium ini yang dapat mengelola QR presensi.'
+      );
+    }
+
+    const currentStatus = String(sessionData.status || 'PENDING').toUpperCase();
+    if (currentStatus === 'CLOSED') {
+      throw new AttendanceEngineError(
+        409,
+        'SESSION_CLOSED',
+        'Sesi praktikum telah ditutup. Tidak dapat membuat kode presensi baru.'
+      );
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    let updatedSessionData = { ...sessionData };
+
+    if (currentStatus === 'PENDING') {
+      if (!startSession) {
+        throw new AttendanceEngineError(
+          409,
+          'SESSION_NOT_ACTIVE',
+          'Sesi praktikum belum dimulai. Klik "Mulai Praktikum" untuk mengaktifkan sesi dan QR.'
+        );
+      }
+
+      const openedAt = formatWibTime(nowMs);
+      updatedSessionData = {
+        ...sessionData,
+        status: 'ACTIVE',
+        openedAt,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      };
+      tx.update(sessionRef, {
+        status: 'ACTIVE',
+        openedAt,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      });
+    }
+
+    const existing = challengeSnap.exists ? challengeSnap.data() || {} : null;
+    const existingActive = existing && existing.status === 'ACTIVE';
+
+    const shouldRotateQr =
+      !existingActive ||
+      forceRefreshQr ||
+      !existing.qrToken ||
+      nowMs >= Number(existing.qrExpiresAtMs || 0);
+
+    const shouldRegenManual =
+      !existingActive ||
+      regenerateManualCode ||
+      !existing.manualCode ||
+      nowMs >= Number(existing.manualExpiresAtMs || 0);
+
+    let qrToken = existing?.qrToken || '';
+    let qrExpiresAtMs = Number(existing?.qrExpiresAtMs || 0);
+    let previousQrToken = existing?.previousQrToken || null;
+    let previousQrExpiresAtMs = Number(existing?.previousQrExpiresAtMs || 0);
+
+    if (shouldRotateQr) {
+      if (
+        !invalidatePreviousQr &&
+        existingActive &&
+        existing.qrToken &&
+        nowMs <= Number(existing.qrExpiresAtMs || 0) + 5_000
+      ) {
+        previousQrToken = existing.qrToken;
+        previousQrExpiresAtMs = nowMs + QR_GRACE_OVERLAP_MS;
+      } else if (invalidatePreviousQr || !existingActive) {
+        previousQrToken = null;
+        previousQrExpiresAtMs = 0;
+      }
+      qrToken = generateQrToken();
+      qrExpiresAtMs = nowMs + QR_TTL_MS;
+    }
+
+    let manualCode = existing?.manualCode || '';
+    let manualExpiresAtMs = Number(existing?.manualExpiresAtMs || 0);
+    if (shouldRegenManual) {
+      manualCode = generateManualCode(usedManualCodes);
+      manualExpiresAtMs = nowMs + MANUAL_CODE_TTL_MS;
+    }
+
+    const challengeDoc = {
+      sessionId: cleanSessionId,
+      status: 'ACTIVE',
+      qrToken,
+      qrExpiresAtMs,
+      qrExpiresAt: new Date(qrExpiresAtMs).toISOString(),
+      previousQrToken,
+      previousQrExpiresAtMs,
+      manualCode,
+      manualExpiresAtMs,
+      manualExpiresAt: new Date(manualExpiresAtMs).toISOString(),
+      createdBy: existing?.createdBy || uid,
+      updatedBy: uid,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    tx.set(challengeRef, challengeDoc);
+
+    return {
+      challenge: challengeDoc,
+      sessionData: updatedSessionData,
+      labData,
+    };
+  });
+
+  const monitoring = await buildMonitoringSummary({
+    db,
+    sessionId: cleanSessionId,
+    sessionData: txResult.sessionData,
+  });
+
+  return {
+    sessionId: cleanSessionId,
+    qrPayload: buildQrPayload(cleanSessionId, txResult.challenge.qrToken),
+    qrExpiresAt: txResult.challenge.qrExpiresAt,
+    qrTtlSeconds: Math.max(0, Math.ceil((txResult.challenge.qrExpiresAtMs - nowMs) / 1000)),
+    qrDurationSeconds: Math.round(QR_TTL_MS / 1000),
+    manualCode: txResult.challenge.manualCode,
+    manualExpiresAt: txResult.challenge.manualExpiresAt,
+    manualTtlSeconds: Math.max(
+      0,
+      Math.ceil((txResult.challenge.manualExpiresAtMs - nowMs) / 1000)
+    ),
+    manualDurationSeconds: Math.round(MANUAL_CODE_TTL_MS / 1000),
+    serverNow: new Date(nowMs).toISOString(),
+    session: sanitizeSessionSummary(cleanSessionId, txResult.sessionData, txResult.labData),
+    monitoring,
+  };
+};
+
+const closeSessionWithChallenge = async ({
+  db,
+  uid,
+  sessionId,
+  nowMs = Date.now(),
+}) => {
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanSessionId) {
+    throw new AttendanceEngineError(400, 'VALIDATION_ERROR', 'ID sesi praktikum wajib diisi.');
+  }
+
+  const userRef = db.collection('users').doc(uid);
+  const sessionRef = db.collection('sessions').doc(cleanSessionId);
+  const challengeRef = db.collection('attendanceChallenges').doc(cleanSessionId);
+
+  await db.runTransaction(async (tx) => {
+    const [userSnap, sessionSnap, challengeSnap] = await Promise.all([
+      tx.get(userRef),
+      tx.get(sessionRef),
+      tx.get(challengeRef),
+    ]);
+
+    if (!userSnap.exists) {
+      throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+    }
+    if (!sessionSnap.exists) {
+      throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+    }
+
+    const userData = userSnap.data() || {};
+    const sessionData = sessionSnap.data() || {};
+
+    let labData = null;
+    const labId = String(sessionData.laboratoryId || '').trim();
+    if (labId) {
+      const labSnap = await tx.get(db.collection('laboratories').doc(labId));
+      if (labSnap.exists) labData = labSnap.data() || null;
+    }
+
+    if (!resolveAssistantAuthorization(uid, userData, sessionData, labData)) {
+      throw new AttendanceEngineError(
+        403,
+        'FORBIDDEN',
+        'Anda tidak memiliki izin untuk menutup sesi praktikum ini.'
+      );
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    const closedAt = formatWibTime(nowMs);
+
+    if (String(sessionData.status || '').toUpperCase() === 'ACTIVE') {
+      tx.update(sessionRef, {
+        status: 'CLOSED',
+        closedAt,
+        updatedAt: nowIso,
+        lastActivityAt: nowIso,
+      });
+    }
+
+    if (challengeSnap.exists) {
+      tx.update(challengeRef, {
+        status: 'CLOSED',
+        qrExpiresAtMs: nowMs,
+        previousQrToken: null,
+        previousQrExpiresAtMs: 0,
+        manualExpiresAtMs: nowMs,
+        closedAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+  });
+
+  return {
+    sessionId: cleanSessionId,
+    status: 'CLOSED',
+    closedAt: formatWibTime(nowMs),
+  };
+};
+
+const resolveTargetChallengeAndValidate = async ({
+  db,
+  rateLimiter,
+  uid,
+  clientIp,
+  method,
+  qrData,
+  qrToken,
+  manualCode,
+  sessionId,
+  nowMs,
+  allowVerifiedIntent = false,
+}) => {
+  const normalizedMethod = String(method || '').trim().toUpperCase();
+  const limitKey = `${uid}:${clientIp || 'unknown'}`;
+
+  let targetSessionId = String(sessionId || '').trim();
+  let suppliedQrToken = String(qrToken || '').trim();
+  let suppliedManualCode = null;
+
+  if (normalizedMethod === 'QR') {
+    if (qrData) {
+      const parsed = parseQrPayload(qrData);
+      if (!parsed) {
+        throw new AttendanceEngineError(
+          400,
+          'INVALID_QR_FORMAT',
+          'QR Code bukan format presensi LabSync yang valid.'
+        );
+      }
+      if (targetSessionId && targetSessionId !== parsed.sessionId) {
+        throw new AttendanceEngineError(
+          403,
+          'TOKEN_SESSION_MISMATCH',
+          'QR Code ini tidak cocok dengan sesi praktikum yang dipilih.'
+        );
+      }
+      targetSessionId = parsed.sessionId;
+      suppliedQrToken = parsed.qrToken;
+    }
+
+    if (!targetSessionId || !suppliedQrToken) {
+      throw new AttendanceEngineError(
+        400,
+        'INVALID_QR_FORMAT',
+        'Data QR presensi tidak lengkap. Silakan pindai ulang QR Code dari Asprak.'
+      );
+    }
+  } else if (normalizedMethod === 'MANUAL_CODE' || normalizedMethod === 'MANUAL') {
+    if (rateLimiter) {
+      rateLimiter.assertAllowed(limitKey, nowMs);
+    }
+
+    suppliedManualCode = normalizeManualCode(manualCode);
+    if (!suppliedManualCode) {
+      throw new AttendanceEngineError(
+        400,
+        'VALIDATION_ERROR',
+        'Masukkan kode presensi 6 digit angka dengan benar.'
+      );
+    }
+  } else {
+    throw new AttendanceEngineError(
+      400,
+      'VALIDATION_ERROR',
+      'Metode presensi harus berupa QR atau kode manual 6 digit.'
+    );
+  }
+
+  let challengeSnap = null;
+
+  if (targetSessionId) {
+    challengeSnap = await db.collection('attendanceChallenges').doc(targetSessionId).get();
+  } else if (suppliedManualCode) {
+    const querySnap = await db
+      .collection('attendanceChallenges')
+      .where('manualCode', '==', suppliedManualCode)
+      .where('status', '==', 'ACTIVE')
+      .limit(2)
+      .get();
+
+    if (querySnap.empty) {
+      if (rateLimiter) rateLimiter.recordFailure(limitKey, nowMs);
+      throw new AttendanceEngineError(
+        404,
+        'INVALID_CODE',
+        'Kode presensi tidak ditemukan atau sudah tidak berlaku. Minta kode terbaru kepada Asprak.'
+      );
+    }
+
+    challengeSnap = querySnap.docs[0];
+    targetSessionId = challengeSnap.id;
+  }
+
+  if (!challengeSnap || !challengeSnap.exists) {
+    if (suppliedManualCode && rateLimiter) {
+      rateLimiter.recordFailure(limitKey, nowMs);
+    }
+    throw new AttendanceEngineError(
+      404,
+      'CHALLENGE_NOT_FOUND',
+      'QR atau kode presensi untuk sesi ini belum tersedia atau telah kedaluwarsa.'
+    );
+  }
+
+  const challengeData = challengeSnap.data() || {};
+  if (challengeData.sessionId && String(challengeData.sessionId) !== targetSessionId) {
+    throw new AttendanceEngineError(
+      403,
+      'TOKEN_SESSION_MISMATCH',
+      'Token presensi tidak valid untuk sesi praktikum ini.'
+    );
+  }
+
+  // Periksa status challenge & verifikasi kredensial
+  if (challengeData.status !== 'ACTIVE') {
+    throw new AttendanceEngineError(
+      409,
+      'SESSION_CLOSED',
+      'Sesi presensi telah ditutup oleh asisten.'
+    );
+  }
+
+  let verifiedViaIntent = false;
+  if (allowVerifiedIntent) {
+    const intentSnap = await db
+      .collection('attendanceChallenges')
+      .doc(targetSessionId)
+      .collection('verifiedStudents')
+      .doc(uid)
+      .get();
+
+    if (intentSnap.exists) {
+      const intent = intentSnap.data() || {};
+      if (
+        Number(intent.expiresAtMs || 0) >= nowMs &&
+        intent.method === (normalizedMethod === 'QR' ? 'QR' : 'MANUAL_CODE')
+      ) {
+        verifiedViaIntent = true;
+      }
+    }
+  }
+
+  if (!verifiedViaIntent) {
+    if (normalizedMethod === 'QR') {
+      const matchesCurrent = timingSafeMatch(challengeData.qrToken, suppliedQrToken);
+      const matchesPrevious = timingSafeMatch(challengeData.previousQrToken, suppliedQrToken);
+
+      if (!matchesCurrent && !matchesPrevious) {
+        throw new AttendanceEngineError(
+          403,
+          'INVALID_QR_TOKEN',
+          'QR Code presensi tidak dikenali. Pastikan memindai QR terbaru di ruang praktikum.'
+        );
+      }
+
+      const relevantExpiry = matchesCurrent
+        ? Number(challengeData.qrExpiresAtMs || 0)
+        : Number(challengeData.previousQrExpiresAtMs || 0);
+
+      if (nowMs > relevantExpiry) {
+        throw new AttendanceEngineError(
+          410,
+          'TOKEN_EXPIRED',
+          'QR Code telah kedaluwarsa (melebihi 60 detik). Silakan pindai QR terbaru.'
+        );
+      }
+    } else {
+      const codeMatch = timingSafeMatch(challengeData.manualCode, suppliedManualCode);
+      if (!codeMatch) {
+        const remainingAttempts = rateLimiter
+          ? rateLimiter.recordFailure(limitKey, nowMs)
+          : MAX_INVALID_ATTEMPTS;
+        throw new AttendanceEngineError(
+          403,
+          'INVALID_CODE',
+          `Kode presensi salah.${
+            remainingAttempts <= 2
+              ? ` Sisa ${remainingAttempts} percobaan sebelum jeda pengaman.`
+              : ''
+          }`,
+          { remainingAttempts }
+        );
+      }
+
+      if (nowMs > Number(challengeData.manualExpiresAtMs || 0)) {
+        throw new AttendanceEngineError(
+          410,
+          'CODE_EXPIRED',
+          'Kode presensi 6 digit telah kedaluwarsa. Minta Asprak menekan Regenerate Kode.'
+        );
+      }
+    }
+  }
+
+  if (rateLimiter) {
+    rateLimiter.reset(limitKey);
+  }
+
+  return {
+    sessionId: targetSessionId,
+    method: normalizedMethod === 'QR' ? 'QR' : 'MANUAL_CODE',
+    challengeData,
+  };
+};
+
+const verifyAttendanceChallenge = async ({
+  db,
+  rateLimiter,
+  uid,
+  clientIp,
+  method,
+  qrData,
+  qrToken,
+  manualCode,
+  sessionId,
+  nowMs = Date.now(),
+}) => {
+  const userSnap = await db.collection('users').doc(uid).get();
+  if (!userSnap.exists) {
+    throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+  }
+  const userData = userSnap.data() || {};
+  const role = normalizeLower(userData.role);
+  if (role === 'assistant' || (role && role !== 'student' && role !== 'praktikan')) {
+    throw new AttendanceEngineError(
+      403,
+      'FORBIDDEN',
+      'Hanya akun praktikan yang dapat melakukan presensi.'
+    );
+  }
+
+  const resolved = await resolveTargetChallengeAndValidate({
+    db,
+    rateLimiter,
+    uid,
+    clientIp,
+    method,
+    qrData,
+    qrToken,
+    manualCode,
+    sessionId,
+    nowMs,
+    allowVerifiedIntent: false,
+  });
+
+  const targetSessionId = resolved.sessionId;
+  const attendanceId = `${targetSessionId}_${uid}`;
+
+  const [sessionSnap, existingAttendanceSnap, approvedLeaveSnap] = await Promise.all([
+    db.collection('sessions').doc(targetSessionId).get(),
+    db.collection('attendance').doc(attendanceId).get(),
+    db
+      .collection('leaveRequests')
+      .where('sessionId', '==', targetSessionId)
+      .where('studentId', '==', uid)
+      .where('status', '==', 'APPROVED')
+      .limit(1)
+      .get(),
+  ]);
+
+  if (!sessionSnap.exists) {
+    throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+  }
+  const sessionData = sessionSnap.data() || {};
+
+  const status = String(sessionData.status || 'PENDING').toUpperCase();
+  if (status === 'CLOSED') {
+    throw new AttendanceEngineError(
+      409,
+      'SESSION_CLOSED',
+      'Sesi praktikum telah ditutup. Presensi tidak lagi diterima.'
+    );
+  }
+  if (status !== 'ACTIVE') {
+    throw new AttendanceEngineError(
+      409,
+      'SESSION_NOT_ACTIVE',
+      'Sesi praktikum belum aktif. Tunggu Asprak memulai sesi.'
+    );
+  }
+
+  let labData = null;
+  if (sessionData.laboratoryId) {
+    const labSnap = await db.collection('laboratories').doc(String(sessionData.laboratoryId)).get();
+    if (labSnap.exists) labData = labSnap.data() || null;
+  }
+
+  let classData = null;
+  if (sessionData.classId) {
+    const clsSnap = await db.collection('classes').doc(String(sessionData.classId)).get();
+    if (clsSnap.exists) classData = clsSnap.data() || null;
+  }
+
+  if (!resolveStudentEligibility(uid, userData, sessionData, labData, classData)) {
+    throw new AttendanceEngineError(
+      403,
+      'FORBIDDEN',
+      'Anda tidak terdaftar pada kelas atau laboratorium untuk sesi praktikum ini.'
+    );
+  }
+
+  const { gracePeriodMinutes, fineAmount } = resolveEffectivePolicy(sessionData, labData);
+  const nowIso = new Date(nowMs).toISOString();
+  const hasApprovedLeave = !approvedLeaveSnap.empty;
+  const punctuality = evaluatePunctuality({
+    sessionDate: sessionData.date,
+    sessionStartTime: sessionData.startTime,
+    gracePeriodMinutes,
+    attendanceTimestampIso: nowIso,
+    hasApprovedLeave,
+  });
+
+  if (existingAttendanceSnap.exists) {
+    return {
+      verified: true,
+      alreadyAttended: true,
+      sessionId: targetSessionId,
+      method: resolved.method,
+      serverNow: nowIso,
+      attendedAtWib: formatWibTime(nowMs),
+      session: sanitizeSessionSummary(targetSessionId, sessionData, labData),
+      student: {
+        uid,
+        name: String(userData.name || 'Praktikan'),
+        nim: String(userData.nim || ''),
+        className: String(userData.className || ''),
+      },
+      punctuality: {
+        attendanceStatus: String(
+          existingAttendanceSnap.get('attendanceStatus') || punctuality.attendanceStatus
+        ),
+        lateMinutes: Number(existingAttendanceSnap.get('lateMinutes') || 0),
+        potentialFineAmount: fineAmount,
+      },
+      existingRecord: existingAttendanceSnap.data(),
+    };
+  }
+
+  // Simpan intent terverifikasi berjangka pendek (2 menit) agar konfirmasi di UI tetap mulus meski QR rotasi otomatis
+  await db
+    .collection('attendanceChallenges')
+    .doc(targetSessionId)
+    .collection('verifiedStudents')
+    .doc(uid)
+    .set({
+      uid,
+      sessionId: targetSessionId,
+      method: resolved.method,
+      verifiedAtMs: nowMs,
+      expiresAtMs: nowMs + VERIFIED_INTENT_TTL_MS,
+    });
+
+  return {
+    verified: true,
+    alreadyAttended: false,
+    sessionId: targetSessionId,
+    method: resolved.method,
+    serverNow: nowIso,
+    attendedAtWib: formatWibTime(nowMs),
+    session: sanitizeSessionSummary(targetSessionId, sessionData, labData),
+    student: {
+      uid,
+      name: String(userData.name || 'Praktikan'),
+      nim: String(userData.nim || ''),
+      className: String(userData.className || ''),
+    },
+    punctuality: {
+      attendanceStatus: punctuality.attendanceStatus,
+      lateMinutes: punctuality.lateMinutes,
+      potentialFineAmount: punctuality.shouldFine ? fineAmount : 0,
+    },
+  };
+};
+
+const submitAttendance = async ({
+  db,
+  rateLimiter,
+  uid,
+  clientIp,
+  method,
+  qrData,
+  qrToken,
+  manualCode,
+  sessionId,
+  notes = '',
+  location = null,
+  nowMs = Date.now(),
+}) => {
+  const userPreSnap = await db.collection('users').doc(uid).get();
+  if (!userPreSnap.exists) {
+    throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil pengguna tidak ditemukan.');
+  }
+  const userPreData = userPreSnap.data() || {};
+  const preRole = normalizeLower(userPreData.role);
+  if (preRole === 'assistant' || (preRole && preRole !== 'student' && preRole !== 'praktikan')) {
+    throw new AttendanceEngineError(
+      403,
+      'FORBIDDEN',
+      'Hanya akun praktikan yang dapat mengirim presensi.'
+    );
+  }
+
+  const resolved = await resolveTargetChallengeAndValidate({
+    db,
+    rateLimiter,
+    uid,
+    clientIp,
+    method,
+    qrData,
+    qrToken,
+    manualCode,
+    sessionId,
+    nowMs,
+    allowVerifiedIntent: true,
+  });
+
+  const targetSessionId = resolved.sessionId;
+  const attendanceId = `${targetSessionId}_${uid}`;
+  const cleanNotes = String(notes || '').trim();
+
+  const userRef = db.collection('users').doc(uid);
+  const sessionRef = db.collection('sessions').doc(targetSessionId);
+  const challengeRef = db.collection('attendanceChallenges').doc(targetSessionId);
+  const attendanceRef = db.collection('attendance').doc(attendanceId);
+  const invoiceRef = db.collection('fineInvoices').doc(attendanceId);
+  const verifiedIntentRef = challengeRef.collection('verifiedStudents').doc(uid);
+
+  const txResult = await db.runTransaction(async (tx) => {
+    const leaveQuery = db
+      .collection('leaveRequests')
+      .where('sessionId', '==', targetSessionId)
+      .where('studentId', '==', uid)
+      .where('status', '==', 'APPROVED')
+      .limit(1);
+
+    const [
+      userSnap,
+      sessionSnap,
+      challengeSnap,
+      attendanceSnap,
+      invoiceSnap,
+      leaveSnap,
+      intentSnap,
+    ] = await Promise.all([
+      tx.get(userRef),
+      tx.get(sessionRef),
+      tx.get(challengeRef),
+      tx.get(attendanceRef),
+      tx.get(invoiceRef),
+      tx.get(leaveQuery),
+      tx.get(verifiedIntentRef),
+    ]);
+
+    if (!userSnap.exists) {
+      throw new AttendanceEngineError(403, 'FORBIDDEN', 'Profil praktikan tidak ditemukan.');
+    }
+    const userData = userSnap.data() || {};
+
+    if (!sessionSnap.exists) {
+      throw new AttendanceEngineError(404, 'NOT_FOUND', 'Sesi praktikum tidak ditemukan.');
+    }
+    const sessionData = sessionSnap.data() || {};
+
+    if (String(sessionData.status || '').toUpperCase() !== 'ACTIVE') {
+      throw new AttendanceEngineError(
+        409,
+        'SESSION_CLOSED',
+        'Sesi praktikum tidak dalam status aktif atau sudah ditutup.'
+      );
+    }
+
+    if (!challengeSnap.exists || challengeSnap.get('status') !== 'ACTIVE') {
+      throw new AttendanceEngineError(
+        409,
+        'SESSION_CLOSED',
+        'Sesi presensi sudah ditutup.'
+      );
+    }
+
+    let labData = null;
+    if (sessionData.laboratoryId) {
+      const labSnap = await tx.get(
+        db.collection('laboratories').doc(String(sessionData.laboratoryId))
+      );
+      if (labSnap.exists) labData = labSnap.data() || null;
+    }
+
+    let classData = null;
+    if (sessionData.classId) {
+      const clsSnap = await tx.get(db.collection('classes').doc(String(sessionData.classId)));
+      if (clsSnap.exists) classData = clsSnap.data() || null;
+    }
+
+    if (!resolveStudentEligibility(uid, userData, sessionData, labData, classData)) {
+      throw new AttendanceEngineError(
+        403,
+        'FORBIDDEN',
+        'Anda tidak terdaftar pada kelas atau laboratorium untuk sesi praktikum ini.'
+      );
+    }
+
+    if (attendanceSnap.exists) {
+      return {
+        alreadyAttended: true,
+        record: attendanceSnap.data(),
+        sessionData,
+        labData,
+        invoiceDoc: invoiceSnap.exists ? invoiceSnap.data() : null,
+      };
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    const attendedAt = formatWibTime(nowMs);
+    const hasApprovedLeave = !leaveSnap.empty;
+    const { gracePeriodMinutes, fineAmount } = resolveEffectivePolicy(sessionData, labData);
+
+    const evaluation = evaluatePunctuality({
+      sessionDate: sessionData.date,
+      sessionStartTime: sessionData.startTime,
+      gracePeriodMinutes,
+      attendanceTimestampIso: nowIso,
+      hasApprovedLeave,
+    });
+
+    const record = {
+      id: attendanceId,
+      sessionId: targetSessionId,
+      studentId: uid,
+      studentNim: String(userData.nim || ''),
+      studentName: String(userData.name || 'Praktikan'),
+      className: String(
+        userData.className || sessionData.className || sessionData.targetClassCode || ''
+      ),
+      timestamp: nowIso,
+      attendedAt,
+      status: hasApprovedLeave ? 'EXCUSED' : 'Hadir',
+      attendanceStatus: evaluation.attendanceStatus,
+      lateMinutes: evaluation.lateMinutes,
+      fineInvoiceId:
+        evaluation.attendanceStatus === 'LATE' ? attendanceId : null,
+      notes: cleanNotes,
+      laboratoryId: String(sessionData.laboratoryId || ''),
+      verificationMethod: resolved.method,
+      verifiedByServer: true,
+      serverTimestampMs: nowMs,
+      ...(typeof location?.distanceMeters === 'number' &&
+      Number.isFinite(location.distanceMeters)
+        ? { distanceMeters: Math.round(location.distanceMeters) }
+        : {}),
+      ...(typeof location?.accuracyMeters === 'number' &&
+      Number.isFinite(location.accuracyMeters)
+        ? { locationAccuracyMeters: Math.round(location.accuracyMeters) }
+        : {}),
+      ...(location && typeof location === 'object'
+        ? { locationValidatedAt: nowIso }
+        : {}),
+    };
+
+    tx.set(attendanceRef, record);
+
+    let invoiceDoc = invoiceSnap.exists ? invoiceSnap.data() : null;
+    if (evaluation.shouldFine && !invoiceSnap.exists) {
+      const sessionTitle =
+        [sessionData.courseName, sessionData.moduleCode]
+          .filter(Boolean)
+          .join(' - ') ||
+        String(sessionData.moduleTitle || 'Sesi Praktikum');
+
+      invoiceDoc = {
+        id: attendanceId,
+        sessionId: targetSessionId,
+        sessionTitle,
+        courseCode: String(sessionData.courseCode || ''),
+        courseName: String(sessionData.courseName || ''),
+        laboratoryId: String(sessionData.laboratoryId || ''),
+        laboratoryName: String(
+          labData?.name || sessionData.laboratoryName || sessionData.room || 'Laboratorium'
+        ),
+        studentId: uid,
+        studentNim: record.studentNim,
+        studentName: record.studentName,
+        className: record.className,
+        attendanceId,
+        attendanceTimestamp: nowIso,
+        sessionStartAt: evaluation.sessionStartAt || nowIso,
+        gracePeriodMinutes,
+        lateMinutes: evaluation.lateMinutes,
+        amount: fineAmount,
+        status: 'UNPAID',
+        latestOrderId: null,
+        paidAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      tx.set(invoiceRef, invoiceDoc);
+    }
+
+    if (intentSnap.exists) {
+      tx.delete(verifiedIntentRef);
+    }
+
+    return {
+      alreadyAttended: false,
+      record,
+      sessionData,
+      labData,
+      invoiceDoc,
+    };
+  });
+
+  if (txResult.alreadyAttended) {
+    throw new AttendanceEngineError(
+      409,
+      'ALREADY_ATTENDED',
+      'Presensi Anda pada sesi ini sudah tercatat sebelumnya.',
+      {
+        existingRecord: txResult.record,
+        session: sanitizeSessionSummary(targetSessionId, txResult.sessionData, txResult.labData),
+      }
+    );
+  }
+
+  const monitoring = await buildMonitoringSummary({
+    db,
+    sessionId: targetSessionId,
+    sessionData: txResult.sessionData,
+  });
+
+  return {
+    ok: true,
+    record: txResult.record,
+    fineInvoice: txResult.invoiceDoc,
+    session: sanitizeSessionSummary(targetSessionId, txResult.sessionData, txResult.labData),
+    monitoring,
+    serverNow: new Date(nowMs).toISOString(),
+  };
+};
+
+module.exports = {
+  QR_TTL_MS,
+  QR_GRACE_OVERLAP_MS,
+  MANUAL_CODE_TTL_MS,
+  VERIFIED_INTENT_TTL_MS,
+  MAX_INVALID_ATTEMPTS,
+  ATTEMPT_WINDOW_MS,
+  AttendanceEngineError,
+  normalizeClassCode,
+  isClassMatching,
+  formatWibTime,
+  timingSafeMatch,
+  generateQrToken,
+  generateManualCode,
+  buildQrPayload,
+  parseQrPayload,
+  normalizeManualCode,
+  createRateLimiter,
+  resolveAssistantAuthorization,
+  resolveStudentEligibility,
+  sanitizeSessionSummary,
+  buildMonitoringSummary,
+  createOrRefreshChallenge,
+  closeSessionWithChallenge,
+  verifyAttendanceChallenge,
+  submitAttendance,
+};

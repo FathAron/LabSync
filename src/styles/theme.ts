@@ -1,102 +1,119 @@
-// LabSync Central Design System & Theme
-// Warm Editorial + Modern Minimalist + Soft Organic UI
+import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
 import {
   CONTENT_MAX_WIDTH,
-  colors as baseColors,
-  radius as baseRadius,
-  spacing as baseSpacing,
+  colors,
+  radius,
+  spacing,
 } from '../features/student/studentTokens';
 
-export const colors = {
-  ...baseColors,
-  primaryLight: baseColors.primarySoft,
-  primaryText: baseColors.primaryText,
-  secondary: baseColors.mocha,
-  successLight: baseColors.successSoft,
-  warningLight: baseColors.warningSoft,
-  dangerLight: baseColors.dangerSoft,
-  surfaceMuted: baseColors.surfaceMuted,
-  borderDark: baseColors.borderDark,
-  accent: baseColors.accent,
-} as const;
-
-export const spacing = {
-  ...baseSpacing,
-} as const;
-
-export const radius = {
-  ...baseRadius,
-} as const;
+export { CONTENT_MAX_WIDTH, colors, radius, spacing };
 
 export const typography = {
-  pageTitle: {
-    fontSize: 22,
-    fontWeight: '800' as const,
-    color: colors.mochaDark,
+  display: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '700' as const,
+    letterSpacing: -0.4,
+    color: colors.text,
+  } satisfies TextStyle,
+  title: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '700' as const,
     letterSpacing: -0.3,
-  },
+    color: colors.text,
+  } satisfies TextStyle,
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '800' as const,
-    color: colors.mochaDark,
-    letterSpacing: -0.2,
-  },
+    lineHeight: 22,
+    fontWeight: '600' as const,
+    letterSpacing: -0.1,
+    color: colors.text,
+  } satisfies TextStyle,
   cardTitle: {
     fontSize: 15,
-    fontWeight: '700' as const,
-    color: colors.mochaDark,
-  },
+    lineHeight: 21,
+    fontWeight: '600' as const,
+    color: colors.text,
+  } satisfies TextStyle,
   body: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '400' as const,
     color: colors.textSecondary,
-    lineHeight: 19,
-  },
+  } satisfies TextStyle,
+  bodyStrong: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600' as const,
+    color: colors.text,
+  } satisfies TextStyle,
   caption: {
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500' as const,
     color: colors.textMuted,
-    lineHeight: 16,
-  },
-} as const;
+  } satisfies TextStyle,
+  overline: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '600' as const,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase' as const,
+    color: colors.textMuted,
+  } satisfies TextStyle,
+  codeDisplay: {
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: '700' as const,
+    letterSpacing: 8,
+    fontVariant: ['tabular-nums'],
+    fontFamily: Platform.select({
+      ios: 'Menlo',
+      android: 'monospace',
+      default: 'monospace',
+    }),
+    color: colors.primary,
+  } satisfies TextStyle,
+};
+
+export const shadows = {
+  subtle: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  } satisfies ViewStyle,
+  card: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  } satisfies ViewStyle,
+  button: {
+    shadowColor: '#0F2744',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 2,
+  } satisfies ViewStyle,
+  modal: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    elevation: 8,
+  } satisfies ViewStyle,
+};
 
 export const theme = {
   colors,
   spacing,
   radius,
-  borderRadius: radius,
   typography,
+  shadows,
   contentMaxWidth: CONTENT_MAX_WIDTH,
-  shadows: {
-    card: {
-      shadowColor: '#474329',
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.06,
-      shadowRadius: 10,
-      elevation: 2,
-    },
-    cardHover: {
-      shadowColor: '#474329',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.1,
-      shadowRadius: 16,
-      elevation: 4,
-    },
-    modal: {
-      shadowColor: '#2C2718',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.18,
-      shadowRadius: 24,
-      elevation: 8,
-    },
-    button: {
-      shadowColor: '#FC75B4',
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.22,
-      shadowRadius: 8,
-      elevation: 3,
-    },
-  },
-} as const;
-
-export { CONTENT_MAX_WIDTH };
-export default theme;
+};

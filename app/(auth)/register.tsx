@@ -1,26 +1,26 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton, AppCard, AppInput } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../../src/styles/theme';
+import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../src/styles/theme';
 import type { UserRole } from '../../src/types/models';
 import { normalizeMainClass } from '../../src/utils/classUtils';
 
 const CLASS_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 
 export default function RegisterScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { register } = useApp();
 
@@ -55,7 +55,11 @@ export default function RegisterScreen() {
       setErrorMsg('Pilih kelas praktikum Anda (A, B, C, D, E, atau F).');
       return;
     }
-    if (role === 'assistant' && assistantSubRole === 'asprak' && assignedClasses.length === 0) {
+    if (
+      role === 'assistant' &&
+      assistantSubRole === 'asprak' &&
+      assignedClasses.length === 0
+    ) {
       setErrorMsg('Pilih minimal satu kelas yang Anda pegang sebagai Asprak.');
       return;
     }
@@ -77,7 +81,10 @@ export default function RegisterScreen() {
             ? assignedClasses
             : undefined,
         nim: nim.trim(),
-        className: role === 'student' ? normalizeMainClass(className) || className.trim().toUpperCase() : '',
+        className:
+          role === 'student'
+            ? normalizeMainClass(className) || className.trim().toUpperCase()
+            : '',
       });
       if (!res.ok) {
         setErrorMsg(res.message);
@@ -96,89 +103,117 @@ export default function RegisterScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + spacing.sm, spacing.lg),
-            paddingBottom: Math.max(insets.bottom + 140, spacing.xxl * 3),
+            paddingTop: Math.max(insets.top + spacing.md, spacing.lg),
+            paddingBottom: Math.max(insets.bottom + 120, spacing.xxxl * 3),
           },
         ]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          {/* Brand Header */}
-          <View style={styles.brandHeader}>
-            <View style={styles.logoBadge}>
-              <Ionicons name="flask" size={24} color={colors.primaryText} />
+          {/* Top Navigation */}
+          <View style={styles.topRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/(auth)/welcome');
+                }
+              }}
+              style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+              hitSlop={8}
+            >
+              <Ionicons name="arrow-back" size={18} color={colors.text} />
+              <Text style={styles.backText}>Kembali</Text>
+            </Pressable>
+
+            <View style={styles.brandChip}>
+              <Ionicons name="flask-outline" size={14} color={colors.primary} />
+              <Text style={styles.brandChipText}>LabSync</Text>
             </View>
-            <Text style={styles.brandTitle}>Daftar Akun LabSync</Text>
-            <Text style={styles.brandSubtitle}>
-              Pilih peran Anda dan lengkapi data profil untuk memulai
+          </View>
+
+          <View style={styles.headingBlock}>
+            <Text style={styles.title}>Buat Akun Baru</Text>
+            <Text style={styles.subtitle}>
+              Pilih peran Anda dan lengkapi identitas praktikum untuk mulai menggunakan LabSync.
             </Text>
           </View>
 
-          {/* Form Card */}
-          <View style={styles.card}>
+          <AppCard padding="lg" style={styles.card}>
             {errorMsg ? (
               <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                <Ionicons name="alert-circle" size={17} color={colors.danger} />
+                <Ionicons name="alert-circle" size={18} color={colors.danger} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
             ) : null}
 
             {/* Role Selector */}
-            <Text style={styles.label}>Peran Pengguna</Text>
-            <View style={styles.roleRow}>
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected: role === 'student' }}
-                disabled={submitting}
-                onPress={() => setRole('student')}
-                style={[
-                  styles.roleChip,
-                  role === 'student' && styles.roleChipActiveStudent,
-                ]}
-              >
-                <Ionicons
-                  name="school-outline"
-                  size={16}
-                  color={role === 'student' ? colors.primaryText : colors.textMuted}
-                />
-                <Text
+            <View style={styles.sectionBlock}>
+              <Text style={styles.label}>Peran Pengguna</Text>
+              <View style={styles.roleRow}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: role === 'student' }}
+                  disabled={submitting}
+                  onPress={() => {
+                    setRole('student');
+                    setErrorMsg(null);
+                  }}
                   style={[
-                    styles.roleChipText,
-                    role === 'student' && styles.roleChipTextActive,
+                    styles.roleChip,
+                    role === 'student' && styles.roleChipActive,
                   ]}
                 >
-                  Praktikan
-                </Text>
-              </Pressable>
+                  <Ionicons
+                    name="school-outline"
+                    size={16}
+                    color={role === 'student' ? '#FFFFFF' : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.roleChipText,
+                      role === 'student' && styles.roleChipTextActive,
+                    ]}
+                  >
+                    Praktikan
+                  </Text>
+                </Pressable>
 
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected: role === 'assistant' }}
-                disabled={submitting}
-                onPress={() => setRole('assistant')}
-                style={[
-                  styles.roleChip,
-                  role === 'assistant' && styles.roleChipActiveAssistant,
-                ]}
-              >
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={16}
-                  color={role === 'assistant' ? colors.text : colors.textMuted}
-                />
-                <Text
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: role === 'assistant' }}
+                  disabled={submitting}
+                  onPress={() => {
+                    setRole('assistant');
+                    setErrorMsg(null);
+                  }}
                   style={[
-                    styles.roleChipText,
-                    role === 'assistant' && styles.roleChipTextActive,
+                    styles.roleChip,
+                    role === 'assistant' && styles.roleChipActive,
                   ]}
                 >
-                  Asisten
-                </Text>
-              </Pressable>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={16}
+                    color={role === 'assistant' ? '#FFFFFF' : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.roleChipText,
+                      role === 'assistant' && styles.roleChipTextActive,
+                    ]}
+                  >
+                    Asisten
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             {role === 'assistant' ? (
-              <View style={styles.fieldGroup}>
+              <View style={styles.sectionBlock}>
                 <Text style={styles.label}>Jenis Asisten</Text>
                 <View style={styles.roleRow}>
                   <Pressable
@@ -187,22 +222,17 @@ export default function RegisterScreen() {
                     disabled={submitting}
                     onPress={() => setAssistantSubRole('asprak')}
                     style={[
-                      styles.roleChip,
-                      assistantSubRole === 'asprak' && styles.roleChipActiveAssistant,
+                      styles.subRoleChip,
+                      assistantSubRole === 'asprak' && styles.subRoleChipActive,
                     ]}
                   >
-                    <Ionicons
-                      name="calendar-outline"
-                      size={16}
-                      color={assistantSubRole === 'asprak' ? colors.text : colors.textMuted}
-                    />
                     <Text
                       style={[
-                        styles.roleChipText,
-                        assistantSubRole === 'asprak' && styles.roleChipTextActive,
+                        styles.subRoleText,
+                        assistantSubRole === 'asprak' && styles.subRoleTextActive,
                       ]}
                     >
-                      Asprak
+                      Asprak (Praktikum)
                     </Text>
                   </Pressable>
 
@@ -212,82 +242,66 @@ export default function RegisterScreen() {
                     disabled={submitting}
                     onPress={() => setAssistantSubRole('aslab')}
                     style={[
-                      styles.roleChip,
-                      assistantSubRole === 'aslab' && styles.roleChipActiveAssistant,
+                      styles.subRoleChip,
+                      assistantSubRole === 'aslab' && styles.subRoleChipActive,
                     ]}
                   >
-                    <Ionicons
-                      name="business-outline"
-                      size={16}
-                      color={assistantSubRole === 'aslab' ? colors.text : colors.textMuted}
-                    />
                     <Text
                       style={[
-                        styles.roleChipText,
-                        assistantSubRole === 'aslab' && styles.roleChipTextActive,
+                        styles.subRoleText,
+                        assistantSubRole === 'aslab' && styles.subRoleTextActive,
                       ]}
                     >
-                      Aslab
+                      Aslab (Admin Lab)
                     </Text>
                   </Pressable>
                 </View>
               </View>
             ) : null}
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Nama Lengkap</Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="person-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Contoh: Budi Santoso"
-                  placeholderTextColor={colors.textMuted}
-                  value={name}
-                  onChangeText={setName}
-                  editable={!submitting}
-                />
-              </View>
-            </View>
+            <AppInput
+              label="Nama Lengkap"
+              placeholder="Contoh: Budi Santoso"
+              leftIcon="person-outline"
+              value={name}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setName(v);
+              }}
+              editable={!submitting}
+            />
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Email Institusi</Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="mail-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="nama@students.undip.ac.id"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  value={email}
-                  onChangeText={setEmail}
-                  editable={!submitting}
-                />
-              </View>
-            </View>
+            <AppInput
+              label="Email Institusi"
+              placeholder="nama@students.undip.ac.id"
+              leftIcon="mail-outline"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              value={email}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setEmail(v);
+              }}
+              editable={!submitting}
+            />
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>
-                NIM {role === 'assistant' ? '(Opsional untuk Asisten)' : ''}
-              </Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="card-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="2406012414001"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="number-pad"
-                  value={nim}
-                  onChangeText={setNim}
-                  editable={!submitting}
-                />
-              </View>
-            </View>
+            <AppInput
+              label={role === 'assistant' ? 'NIM (Opsional untuk Asisten)' : 'NIM'}
+              placeholder="2406012414001"
+              leftIcon="card-outline"
+              keyboardType="number-pad"
+              value={nim}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setNim(v);
+              }}
+              editable={!submitting}
+            />
 
             {role === 'student' ? (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Pilih Kelas Utama</Text>
+              <View style={styles.sectionBlock}>
+                <Text style={styles.label}>Kelas Praktikum</Text>
                 <View style={styles.classGrid}>
                   {CLASS_OPTIONS.map((cls) => {
                     const isSelected = className === cls;
@@ -318,15 +332,13 @@ export default function RegisterScreen() {
                     );
                   })}
                 </View>
-                <Text style={styles.classHint}>
-                  Pilih kelas akademik Anda: A, B, C, D, E, atau F.
+                <Text style={styles.hintText}>
+                  Pilih kelas utama Anda (A, B, C, D, E, atau F).
                 </Text>
               </View>
             ) : assistantSubRole === 'asprak' ? (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>
-                  Kelas yang Dipegang (Pilih satu atau lebih)
-                </Text>
+              <View style={styles.sectionBlock}>
+                <Text style={styles.label}>Kelas Penugasan Asprak</Text>
                 <View style={styles.classGrid}>
                   {CLASS_OPTIONS.map((cls) => {
                     const isSelected = assignedClasses.includes(cls);
@@ -361,66 +373,50 @@ export default function RegisterScreen() {
                     );
                   })}
                 </View>
-                <Text style={styles.classHint}>
-                  Asprak hanya mengelola kelas dan sesi praktikum yang dipilih.
+                <Text style={styles.hintText}>
+                  Pilih satu atau lebih kelas yang Anda ampu.
                 </Text>
               </View>
             ) : null}
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Kata Sandi</Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="lock-closed-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Minimal 6 karakter"
-                  placeholderTextColor={colors.textMuted}
-                  secureTextEntry={!showPassword}
-                  value={password}
-                  onChangeText={setPassword}
-                  editable={!submitting}
-                  onSubmitEditing={handleRegister}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={18}
-                    color={colors.textMuted}
-                  />
-                </Pressable>
-              </View>
-            </View>
+            <AppInput
+              label="Kata Sandi"
+              placeholder="Minimal 6 karakter"
+              leftIcon="lock-closed-outline"
+              rightIcon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+              rightIconLabel={
+                showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+              }
+              onRightIconPress={() => setShowPassword((prev) => !prev)}
+              secureTextEntry={!showPassword}
+              value={password}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setPassword(v);
+              }}
+              editable={!submitting}
+              onSubmitEditing={handleRegister}
+            />
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={submitting}
-              onPress={handleRegister}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                pressed && styles.primaryBtnPressed,
-                submitting && styles.primaryBtnDisabled,
-              ]}
-            >
-              {submitting ? (
-                <ActivityIndicator color={colors.primaryText} />
-              ) : (
-                <Text style={styles.primaryBtnText}>Daftar & Masuk</Text>
-              )}
-            </Pressable>
+            <AppButton
+              label={submitting ? 'Mendaftarkan...' : 'Daftar & Masuk'}
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={submitting}
+              onPress={() => {
+                void handleRegister();
+              }}
+            />
+          </AppCard>
 
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>Sudah memiliki akun? </Text>
-              <Link href="/(auth)/login" asChild>
-                <Pressable hitSlop={8}>
-                  <Text style={styles.footerLink}>Masuk di sini</Text>
-                </Pressable>
-              </Link>
-            </View>
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>Sudah memiliki akun? </Text>
+            <Link href="/(auth)/login" asChild>
+              <Pressable hitSlop={8}>
+                <Text style={styles.footerLink}>Masuk di sini</Text>
+              </Pressable>
+            </Link>
           </View>
         </View>
       </ScrollView>
@@ -439,110 +435,147 @@ const styles = StyleSheet.create({
   },
   container: {
     width: '100%',
-    maxWidth: Math.min(CONTENT_MAX_WIDTH, 440),
+    maxWidth: Math.min(CONTENT_MAX_WIDTH, 460),
     alignSelf: 'center',
+    gap: spacing.lg,
   },
-  brandHeader: {
+  topRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.lg,
+    justifyContent: 'space-between',
   },
-  logoBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.xl,
-    backgroundColor: colors.primary,
+  backBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.xs,
-    ...theme.shadows.card,
+    gap: 6,
+    paddingVertical: 4,
   },
-  brandTitle: {
-    fontSize: 22,
-    fontWeight: '800',
+  backText: {
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.text,
   },
-  brandSubtitle: {
-    marginTop: 4,
+  brandChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  brandChipText: {
     fontSize: 12,
-    color: colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 18,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  headingBlock: {
+    gap: 4,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.text,
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-    ...theme.shadows.card,
+    gap: 4,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#F8CCD4',
+    borderColor: '#FECACA',
     borderRadius: radius.md,
-    padding: spacing.sm,
+    padding: spacing.md,
     marginBottom: spacing.md,
-    gap: spacing.xs,
   },
   errorText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
+    color: colors.dangerDark,
+    fontWeight: '500',
+  },
+  sectionBlock: {
+    marginBottom: spacing.md,
+  },
+  label: {
+    fontSize: 13,
     fontWeight: '600',
-    color: colors.danger,
-    lineHeight: 17,
+    color: colors.text,
+    marginBottom: 6,
   },
   roleRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginBottom: spacing.md,
   },
   roleChip: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.lg,
+    gap: 6,
+    minHeight: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
-    gap: 6,
   },
-  roleChipActiveStudent: {
+  roleChipActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
-  },
-  roleChipActiveAssistant: {
-    backgroundColor: '#EDF5EE',
-    borderColor: '#C6DEC8',
   },
   roleChipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   roleChipTextActive: {
-    fontWeight: '800',
-    color: colors.text,
+    color: '#FFFFFF',
+  },
+  subRoleChip: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+  },
+  subRoleChipActive: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accent,
+  },
+  subRoleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  subRoleTextActive: {
+    color: colors.accentDark,
   },
   classGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+    gap: spacing.sm,
   },
   classChip: {
     flex: 1,
-    minWidth: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
+    height: 44,
     borderRadius: radius.md,
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   classChipSelected: {
     backgroundColor: colors.primary,
@@ -551,75 +584,31 @@ const styles = StyleSheet.create({
   classChipText: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.text,
+    color: colors.textSecondary,
   },
   classChipTextSelected: {
-    fontWeight: '800',
-    color: colors.primaryText,
+    color: '#FFFFFF',
   },
-  classHint: {
-    marginTop: 6,
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  fieldGroup: {
-    marginBottom: spacing.md,
-  },
-  label: {
+  hintText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 6,
-  },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    minHeight: 46,
-  },
-  input: {
-    flex: 1,
-    marginLeft: spacing.sm,
-    fontSize: 14,
-    color: colors.text,
-    paddingVertical: 10,
-  },
-  primaryBtn: {
-    marginTop: spacing.md,
-    backgroundColor: colors.primary,
-    borderRadius: radius.lg,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnPressed: {
-    opacity: 0.85,
-  },
-  primaryBtnDisabled: {
-    opacity: 0.65,
-  },
-  primaryBtnText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.primaryText,
+    color: colors.textMuted,
+    marginTop: 6,
   },
   footerRow: {
-    marginTop: spacing.xl,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
   },
   footerText: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   footerLink: {
     fontSize: 13,
-    fontWeight: '800',
-    color: colors.primaryDark,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

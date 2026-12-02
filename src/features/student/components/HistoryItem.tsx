@@ -5,6 +5,7 @@ import { colors, radius, spacing, theme } from '../../../styles/theme';
 import type { HistoryEntry } from '../types';
 import { formatDateID, formatTimeWIB } from '../studentUtils';
 import { formatDisplayClass } from '../../../utils/classUtils';
+import StatusBadge from '../../../components/StatusBadge';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -40,14 +41,10 @@ const HistoryItem = ({ record, session }: HistoryEntry) => {
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
 
-        <View style={styles.badge}>
-          <Ionicons
-            name="checkmark-circle"
-            size={13}
-            color={colors.successDark}
-          />
-          <Text style={styles.badgeText}>Hadir</Text>
-        </View>
+        <StatusBadge
+          status={record.attendanceStatus || (record.status === 'EXCUSED' ? 'EXCUSED' : 'ON_TIME')}
+          size="sm"
+        />
       </View>
 
       {/* Details Box */}
@@ -98,22 +95,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textSecondary,
     lineHeight: 18,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.sageSoft,
-    borderWidth: 1,
-    borderColor: colors.sage,
-    borderRadius: radius.pill,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.successDark,
   },
   body: {
     marginTop: spacing.md,

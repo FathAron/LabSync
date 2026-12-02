@@ -31,6 +31,10 @@ export const Header = () => {
   }
 
   const isAssistant = currentRole === 'assistant';
+  const assistantType =
+    currentUser.assistantRole?.trim().toLowerCase() === 'aslab'
+      ? 'Aslab'
+      : 'Asprak';
   const initials = currentUser.avatar || getInitials(currentUser.name);
 
   // Cari sesi aktif untuk penghitungan notifikasi
@@ -39,8 +43,8 @@ export const Header = () => {
 
   const firstName = currentUser.name.split(' ')[0] || currentUser.name;
   const subtitle = isAssistant
-    ? currentUser.assistantRole || 'Asisten Laboratorium'
-    : `NIM ${currentUser.nim || '-'} • ${formatDisplayClass(currentUser.className) || '-'}`;
+    ? `${firstName} • ${currentUser.assistantRole || 'Asisten Laboratorium'}`
+    : `${firstName} • ${formatDisplayClass(currentUser.className) || currentUser.nim || 'Praktikan'}`;
 
   return (
     <>
@@ -56,9 +60,9 @@ export const Header = () => {
             {/* Brand Logo & App Name */}
             <View style={styles.brandGroup}>
               <View style={styles.logoBadge}>
-                <Ionicons name="flask" size={17} color="#FFFFFF" />
+                <Ionicons name="flask-outline" size={18} color="#FFFFFF" />
               </View>
-              <View>
+              <View style={styles.brandTextWrap}>
                 <View style={styles.brandTitleRow}>
                   <Text style={styles.brandTitle}>LabSync</Text>
                   <View
@@ -77,18 +81,25 @@ export const Header = () => {
                           : styles.roleBadgeTextStudent,
                       ]}
                     >
-                      {isAssistant ? 'Asisten' : 'Praktikan'}
+                      {isAssistant ? assistantType : 'Praktikan'}
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.brandSubtitle}>
-                  Sistem Presensi & Perizinan Lab
+                <Text style={styles.brandSubtitle} numberOfLines={1}>
+                  {subtitle}
                 </Text>
               </View>
             </View>
 
-            {/* Action Buttons: Notification Bell & Profile Avatar */}
+            {/* Action Buttons: Active indicator, Notification Bell & Profile Avatar */}
             <View style={styles.actionsGroup}>
+              {activeCount > 0 ? (
+                <View style={styles.activeChip}>
+                  <View style={styles.activeDot} />
+                  <Text style={styles.activeChipText}>{activeCount} Aktif</Text>
+                </View>
+              ) : null}
+
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Buka notifikasi"
@@ -102,7 +113,7 @@ export const Header = () => {
                 <Ionicons
                   name="notifications-outline"
                   size={19}
-                  color={colors.mochaDark}
+                  color={colors.text}
                 />
                 {activeCount > 0 ? (
                   <View style={styles.bellBadge}>
@@ -126,53 +137,6 @@ export const Header = () => {
               >
                 <Text style={styles.avatarText}>{initials}</Text>
               </Pressable>
-            </View>
-          </View>
-
-          {/* User Banner Row: Warm Sand Surface */}
-          <View style={styles.userBanner}>
-            <View style={styles.userInfoLeft}>
-              <Text style={styles.greetingText} numberOfLines={1}>
-                Hai, <Text style={styles.boldText}>{firstName}</Text>
-              </Text>
-              <Text style={styles.metaSubText} numberOfLines={1}>
-                {subtitle}
-              </Text>
-            </View>
-
-            <View style={styles.userBannerRight}>
-              {activeCount > 0 && !isAssistant ? (
-                <View style={styles.activePill}>
-                  <View style={styles.activeDot} />
-                  <Text style={styles.activePillText}>
-                    {activeCount} Sesi Aktif
-                  </Text>
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.statusPill,
-                    syncError ? styles.statusPillError : styles.statusPillOnline,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.statusDot,
-                      syncError ? styles.statusDotError : styles.statusDotOnline,
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.statusText,
-                      syncError
-                        ? styles.statusTextError
-                        : styles.statusTextOnline,
-                    ]}
-                  >
-                    {syncError ? 'Gangguan' : 'Online'}
-                  </Text>
-                </View>
-              )}
             </View>
           </View>
 
@@ -255,6 +219,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
+    minWidth: 0,
+  },
+  brandTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   logoBadge: {
     width: 36,
@@ -263,7 +232,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    ...theme.shadows.card,
   },
   brandTitleRow: {
     flexDirection: 'row',
@@ -271,15 +239,29 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   brandTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.mochaDark,
-    letterSpacing: -0.2,
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    letterSpacing: -0.3,
   },
   brandSubtitle: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.textMuted,
     marginTop: 1,
+  },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.successSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  activeChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.successDark,
   },
   roleBadge: {
     paddingHorizontal: 7,
@@ -358,94 +340,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
-  userBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.sand,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginTop: spacing.xs,
-    borderWidth: 1,
-    borderColor: colors.borderLight,
-  },
   userInfoLeft: {
     flex: 1,
     marginRight: spacing.sm,
-  },
-  greetingText: {
-    fontSize: 14,
-    color: colors.mochaDark,
-  },
-  boldText: {
-    fontWeight: '800',
-  },
-  metaSubText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  userBannerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  activePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.sage,
   },
   activeDot: {
     width: 6,
     height: 6,
     borderRadius: radius.pill,
     backgroundColor: colors.success,
-  },
-  activePillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.successDark,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-  },
-  statusPillOnline: {
-    backgroundColor: colors.sageSoft,
-  },
-  statusPillError: {
-    backgroundColor: colors.dangerSoft,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: radius.pill,
-  },
-  statusDotOnline: {
-    backgroundColor: colors.success,
-  },
-  statusDotError: {
-    backgroundColor: colors.danger,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  statusTextOnline: {
-    color: colors.successDark,
-  },
-  statusTextError: {
-    color: colors.dangerDark,
   },
   errorBanner: {
     marginTop: spacing.sm,

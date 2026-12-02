@@ -1,0 +1,660 @@
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const {
+  QR_TTL_MS,
+  QR_GRACE_OVERLAP_MS,
+  MANUAL_CODE_TTL_MS,
+  AttendanceEngineError,
+  buildQrPayload,
+  parseQrPayload,
+  normalizeManualCode,
+  createRateLimiter,
+  createOrRefreshChallenge,
+  closeSessionWithChallenge,
+  verifyAttendanceChallenge,
+  submitAttendance,
+} = require('../attendanceEngine');
+const { attachAttendanceRoutes, createAttendanceHttpServer } = require('../attendanceServer');
+
+/**
+ * In-memory Firestore mock supporting collections, subcollections, `.where()`, `.limit()`,
+ * `.get()`, `.set()`, `.update()`, `.delete()`, and `runTransaction`.
+ */
+function createMockDb(seed = {}) {
+  const store = new Map();
+
+  const clone = (val) => (val === undefined ? undefined : JSON.parse(JSON.stringify(val)));
+
+  const setDocPath = (path, data) => {
+    store.set(path, clone(data));
+  };
+
+  Object.entries(seed).forEach(([col, docs]) => {
+    Object.entries(docs || {}).forEach(([id, data]) => {
+      setDocPath(`${col}/${id}`, data);
+    });
+  });
+
+  const makeSnap = (path, id) => {
+    const data = store.has(path) ? clone(store.get(path)) : undefined;
+    return {
+      id,
+      exists: data !== undefined,
+      data: () => (data === undefined ? undefined : clone(data)),
+      get: (field) => (data === undefined ? undefined : clone(data[field])),
+    };
+  };
+
+  const makeCollectionRef = (basePath) => {
+    const createQuery = (filters = [], limitCount = null) => ({
+      where(field, op, value) {
+        return createQuery([...filters, { field, op, value }], limitCount);
+      },
+      limit(n) {
+        return createQuery(filters, n);
+      },
+      async get() {
+        const prefix = `${basePath}/`;
+        const docs = [];
+        for (const [key, value] of store.entries()) {
+          if (!key.startsWith(prefix)) continue;
+          const rest = key.slice(prefix.length);
+          if (rest.includes('/')) continue; // direct children only
+          const matches = filters.every(({ field, op, value: target }) => {
+            if (op === '==') return value[field] === target;
+            return false;
+          });
+          if (matches) {
+            docs.push(makeSnap(key, rest));
+          }
+        }
+        const sliced = limitCount ? docs.slice(0, limitCount) : docs;
+        return {
+          empty: sliced.length === 0,
+          size: sliced.length,
+          docs: sliced,
+        };
+      },
+    });
+
+    return {
+      doc(id) {
+        const docPath = `${basePath}/${id}`;
+        return {
+          id,
+          path: docPath,
+          async get() {
+            return makeSnap(docPath, id);
+          },
+          async set(data) {
+            setDocPath(docPath, data);
+          },
+          async update(patch) {
+            const current = store.get(docPath);
+            if (!current) throw new Error(`Document missing at ${docPath}`);
+            setDocPath(docPath, { ...current, ...patch });
+          },
+          async delete() {
+            store.delete(docPath);
+          },
+          collection(sub) {
+            return makeCollectionRef(`${docPath}/${sub}`);
+          },
+        };
+      },
+      where(field, op, value) {
+        return createQuery([{ field, op, value }], null);
+      },
+      limit(n) {
+        return createQuery([], n);
+      },
+      async get() {
+        return createQuery([], null).get();
+      },
+    };
+  };
+
+  const db = {
+    collection: (name) => makeCollectionRef(name),
+    async runTransaction(fn) {
+      const tx = {
+        async get(target) {
+          return target.get();
+        },
+        set(docRef, data) {
+          setDocPath(docRef.path, data);
+        },
+        update(docRef, patch) {
+          const current = store.get(docRef.path);
+          if (!current) throw new Error(`Missing doc for tx.update: ${docRef.path}`);
+          setDocPath(docRef.path, { ...current, ...patch });
+        },
+        delete(docRef) {
+          store.delete(docRef.path);
+        },
+      };
+      return fn(tx);
+    },
+    _dump: () => store,
+  };
+
+  return db;
+}
+
+const BASE_NOW_MS = Date.parse('2026-12-01T01:10:00.000Z'); // 08:10 WIB (dalam grace period sesi 08:00 + 15m)
+const LATE_NOW_MS = Date.parse('2026-12-01T01:25:00.000Z'); // 08:25 WIB (telat 10 menit lewat grace 15m)
+
+const createBaseSeed = (overrides = {}) => ({
+  users: {
+    asprak_1: {
+      uid: 'asprak_1',
+      name: 'Budi Asprak',
+      role: 'assistant',
+      assistantRole: 'asprak',
+      assignedClasses: ['C'],
+    },
+    asprak_other: {
+      uid: 'asprak_other',
+      name: 'Siti Asprak Lain',
+      role: 'assistant',
+      assistantRole: 'asprak',
+      assignedClasses: ['A'],
+    },
+    aslab_1: {
+      uid: 'aslab_1',
+      name: 'Rina Aslab',
+      role: 'assistant',
+      assistantRole: 'aslab',
+    },
+    student_1: {
+      uid: 'student_1',
+      name: 'Andi Praktikan',
+      nim: '230101001',
+      role: 'student',
+      className: 'Kelas C',
+      classCode: 'C',
+    },
+    student_2: {
+      uid: 'student_2',
+      name: 'Dina Praktikan',
+      nim: '230101002',
+      role: 'student',
+      className: 'Kelas C',
+      classCode: 'C',
+    },
+    student_wrong_class: {
+      uid: 'student_wrong_class',
+      name: 'Bambang Kelas A',
+      nim: '230101099',
+      role: 'student',
+      className: 'Kelas A',
+      classCode: 'A',
+    },
+    ...(overrides.users || {}),
+  },
+  laboratories: {
+    lab_c1: {
+      id: 'lab_c1',
+      name: 'Lab C1',
+      roomNumber: 'Ruang 301',
+      gracePeriodMinutes: 15,
+      fineAmount: 15000,
+      assistantIds: ['asprak_1'],
+      studentIds: [],
+    },
+    ...(overrides.laboratories || {}),
+  },
+  sessions: {
+    sess_1: {
+      id: 'sess_1',
+      courseName: 'Algoritma & Struktur Data',
+      courseCode: 'IF201',
+      moduleCode: 'MOD-04',
+      moduleTitle: 'Binary Search Tree',
+      className: 'Kelas C',
+      targetClassCode: 'C',
+      laboratoryId: 'lab_c1',
+      laboratoryName: 'Lab C1',
+      room: 'Ruang 301',
+      assistantId: 'asprak_1',
+      assistantName: 'Budi Asprak',
+      date: '2026-12-01',
+      day: 'Selasa',
+      startTime: '08:00',
+      endTime: '10:00',
+      totalStudents: 30,
+      status: 'PENDING',
+      gracePeriodMinutes: 15,
+      fineAmount: 15000,
+    },
+    ...(overrides.sessions || {}),
+  },
+  attendance: overrides.attendance || {},
+  leaveRequests: overrides.leaveRequests || {},
+  fineInvoices: overrides.fineInvoices || {},
+});
+
+describe('QR & Manual Attendance Security Engine', () => {
+  it('parses valid QR payloads and rejects non-LabSync or malformed QR payloads', () => {
+    const uri = buildQrPayload('sess_123', 'abcDEF1234567890_tokenValue');
+    assert.deepEqual(parseQrPayload(uri), {
+      sessionId: 'sess_123',
+      qrToken: 'abcDEF1234567890_tokenValue',
+    });
+
+    assert.equal(parseQrPayload('https://evil.example.com/attendance?s=1&t=1234567890123456'), null);
+    assert.equal(parseQrPayload('labsync://other?v=2&s=1&t=1234567890123456'), null);
+    assert.equal(parseQrPayload('not a qr'), null);
+    assert.equal(normalizeManualCode('482-910'), '482910');
+    assert.equal(normalizeManualCode('12345'), null);
+  });
+
+  it('starts pending session, generates cryptographic QR & 6-digit manual code without PII, and allows multiple eligible students', async () => {
+    const db = createMockDb(createBaseSeed());
+    const challenge = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    assert.equal(challenge.session.status, 'ACTIVE');
+    assert.match(challenge.manualCode, /^\d{6}$/);
+    assert.ok(challenge.qrPayload.startsWith('labsync://attendance?v=2&s=sess_1&t='));
+    // Must not expose any Firebase UID
+    assert.equal(challenge.qrPayload.includes('asprak_1'), false);
+    assert.equal(challenge.qrPayload.includes('student_1'), false);
+
+    // Student 1 scans QR
+    const verify1 = await verifyAttendanceChallenge({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'QR',
+      qrData: challenge.qrPayload,
+      nowMs: BASE_NOW_MS + 5_000,
+    });
+    assert.equal(verify1.alreadyAttended, false);
+    assert.equal(verify1.punctuality.attendanceStatus, 'ON_TIME');
+
+    const submit1 = await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'QR',
+      qrData: challenge.qrPayload,
+      nowMs: BASE_NOW_MS + 6_000,
+    });
+    assert.equal(submit1.record.id, 'sess_1_student_1');
+    assert.equal(submit1.record.attendanceStatus, 'ON_TIME');
+
+    // Token NOT consumed globally: Student 2 can use the same live QR token
+    const submit2 = await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_2',
+      method: 'QR',
+      qrData: challenge.qrPayload,
+      nowMs: BASE_NOW_MS + 10_000,
+    });
+    assert.equal(submit2.record.id, 'sess_1_student_2');
+    assert.equal(submit2.monitoring.presentCount, 2);
+  });
+
+  it('prevents duplicate attendance for the same student and session (idempotency)', async () => {
+    const db = createMockDb(createBaseSeed());
+    const challenge = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'MANUAL_CODE',
+      manualCode: challenge.manualCode,
+      nowMs: BASE_NOW_MS + 3_000,
+    });
+
+    await assert.rejects(
+      () =>
+        submitAttendance({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: challenge.qrPayload,
+          nowMs: BASE_NOW_MS + 4_000,
+        }),
+      (err) => err instanceof AttendanceEngineError && err.code === 'ALREADY_ATTENDED'
+    );
+  });
+
+  it('rejects unauthorized student, unauthorized assistant, wrong class, expired tokens, and closed sessions', async () => {
+    const db = createMockDb(createBaseSeed());
+
+    // Student cannot generate QR challenge
+    await assert.rejects(
+      () =>
+        createOrRefreshChallenge({
+          db,
+          uid: 'student_1',
+          sessionId: 'sess_1',
+          startSession: true,
+          nowMs: BASE_NOW_MS,
+        }),
+      (err) => err.code === 'FORBIDDEN'
+    );
+
+    // Unassigned asprak cannot generate QR challenge
+    await assert.rejects(
+      () =>
+        createOrRefreshChallenge({
+          db,
+          uid: 'asprak_other',
+          sessionId: 'sess_1',
+          startSession: true,
+          nowMs: BASE_NOW_MS,
+        }),
+      (err) => err.code === 'FORBIDDEN'
+    );
+
+    const challenge = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    // Wrong class student rejected
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_wrong_class',
+          method: 'QR',
+          qrData: challenge.qrPayload,
+          nowMs: BASE_NOW_MS + 1_000,
+        }),
+      (err) => err.code === 'FORBIDDEN'
+    );
+
+    // Expired QR token rejected after 60s TTL
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: challenge.qrPayload,
+          nowMs: BASE_NOW_MS + QR_TTL_MS + 1_000,
+        }),
+      (err) => err.code === 'TOKEN_EXPIRED'
+    );
+
+    // Expired manual code rejected after 5m TTL
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'MANUAL_CODE',
+          manualCode: challenge.manualCode,
+          nowMs: BASE_NOW_MS + MANUAL_CODE_TTL_MS + 1_000,
+        }),
+      (err) => err.code === 'CODE_EXPIRED'
+    );
+
+    // Close session invalidates everything immediately
+    await closeSessionWithChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      nowMs: BASE_NOW_MS + 20_000,
+    });
+
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_1',
+          method: 'QR',
+          qrData: challenge.qrPayload,
+          nowMs: BASE_NOW_MS + 21_000,
+        }),
+      (err) => err.code === 'SESSION_CLOSED'
+    );
+  });
+
+  it('allows brief overlap grace window when QR rotates, then rejects old token afterwards', async () => {
+    const db = createMockDb(createBaseSeed());
+    const first = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    const second = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      forceRefreshQr: true,
+      nowMs: BASE_NOW_MS + QR_TTL_MS - 1_000,
+    });
+
+    assert.notEqual(first.qrPayload, second.qrPayload);
+
+    // Within 15s grace overlap, first QR still accepted cleanly
+    const overlapOk = await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'QR',
+      qrData: first.qrPayload,
+      nowMs: BASE_NOW_MS + QR_TTL_MS + 5_000,
+    });
+    assert.equal(overlapOk.record.id, 'sess_1_student_1');
+
+    // Past overlap grace window, first QR rejected
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: createRateLimiter(),
+          uid: 'student_2',
+          method: 'QR',
+          qrData: first.qrPayload,
+          nowMs: BASE_NOW_MS + QR_TTL_MS + QR_GRACE_OVERLAP_MS + 2_000,
+        }),
+      (err) => err.code === 'TOKEN_EXPIRED'
+    );
+  });
+
+  it('creates LATE status + fineInvoice atomically and marks EXCUSED when leave is APPROVED', async () => {
+    const db = createMockDb(
+      createBaseSeed({
+        leaveRequests: {
+          leave_s2: {
+            id: 'leave_s2',
+            sessionId: 'sess_1',
+            studentId: 'student_2',
+            status: 'APPROVED',
+          },
+        },
+      })
+    );
+
+    const challenge = await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: LATE_NOW_MS,
+    });
+
+    const lateSubmit = await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_1',
+      method: 'MANUAL_CODE',
+      manualCode: challenge.manualCode,
+      nowMs: LATE_NOW_MS + 1_000,
+    });
+
+    assert.equal(lateSubmit.record.attendanceStatus, 'LATE');
+    assert.ok(lateSubmit.record.lateMinutes >= 10);
+    assert.equal(lateSubmit.fineInvoice.status, 'UNPAID');
+    assert.equal(lateSubmit.fineInvoice.amount, 15000);
+
+    const excusedSubmit = await submitAttendance({
+      db,
+      rateLimiter: createRateLimiter(),
+      uid: 'student_2',
+      method: 'MANUAL_CODE',
+      manualCode: challenge.manualCode,
+      nowMs: LATE_NOW_MS + 2_000,
+    });
+
+    assert.equal(excusedSubmit.record.attendanceStatus, 'EXCUSED');
+    assert.equal(excusedSubmit.fineInvoice, null);
+  });
+
+  it('rate-limits repeated invalid 6-digit manual code brute-force attempts', async () => {
+    const db = createMockDb(createBaseSeed());
+    const limiter = createRateLimiter({ maxAttempts: 3, windowMs: 60_000 });
+
+    await createOrRefreshChallenge({
+      db,
+      uid: 'asprak_1',
+      sessionId: 'sess_1',
+      startSession: true,
+      nowMs: BASE_NOW_MS,
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      await assert.rejects(
+        () =>
+          verifyAttendanceChallenge({
+            db,
+            rateLimiter: limiter,
+            uid: 'student_1',
+            clientIp: '10.0.0.5',
+            method: 'MANUAL_CODE',
+            sessionId: 'sess_1',
+            manualCode: '000001',
+            nowMs: BASE_NOW_MS + i * 500,
+          }),
+        (err) => err.code === 'INVALID_CODE'
+      );
+    }
+
+    await assert.rejects(
+      () =>
+        verifyAttendanceChallenge({
+          db,
+          rateLimiter: limiter,
+          uid: 'student_1',
+          clientIp: '10.0.0.5',
+          method: 'MANUAL_CODE',
+          sessionId: 'sess_1',
+          manualCode: '000001',
+          nowMs: BASE_NOW_MS + 2_000,
+        }),
+      (err) => err.code === 'RATE_LIMITED' && err.statusCode === 429
+    );
+  });
+
+  it('serves end-to-end HTTP challenge, verify, submit, and preserves non-attendance listener pass-through', async () => {
+    const db = createMockDb(createBaseSeed());
+    const auth = {
+      async verifyIdToken(token) {
+        if (token === 'token-asprak') return { uid: 'asprak_1' };
+        if (token === 'token-student') return { uid: 'student_1' };
+        throw new Error('bad token');
+      },
+    };
+
+    const baseServer = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, passthrough: req.url }));
+    });
+    attachAttendanceRoutes(baseServer, {
+      db,
+      auth,
+      nowProvider: () => BASE_NOW_MS,
+    });
+
+    await new Promise((resolve) => baseServer.listen(0, '127.0.0.1', resolve));
+    const { port } = baseServer.address();
+    const requestJson = (method, path, token, body) =>
+      new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: '127.0.0.1',
+            port,
+            path,
+            method,
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(body ? { 'Content-Type': 'application/json' } : {}),
+            },
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode,
+                body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        if (body) req.write(JSON.stringify(body));
+        req.end();
+      });
+
+    try {
+      const healthPass = await requestJson('GET', '/health');
+      assert.equal(healthPass.status, 200);
+      assert.equal(healthPass.body.passthrough, '/health');
+
+      const ch = await requestJson('POST', '/api/attendance/challenge', 'token-asprak', {
+        sessionId: 'sess_1',
+        startSession: true,
+      });
+      assert.equal(ch.status, 200);
+      assert.equal(ch.body.ok, true);
+
+      const ver = await requestJson('POST', '/api/attendance/verify', 'token-student', {
+        method: 'QR',
+        qrData: ch.body.data.qrPayload,
+      });
+      assert.equal(ver.status, 200);
+      assert.equal(ver.body.data.sessionId, 'sess_1');
+
+      const sub = await requestJson('POST', '/api/attendance/submit', 'token-student', {
+        method: 'QR',
+        qrData: ch.body.data.qrPayload,
+      });
+      assert.equal(sub.status, 200);
+      assert.equal(sub.body.data.record.id, 'sess_1_student_1');
+    } finally {
+      await new Promise((resolve) => baseServer.close(resolve));
+    }
+  });
+});

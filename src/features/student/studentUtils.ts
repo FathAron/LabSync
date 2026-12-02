@@ -166,6 +166,15 @@ export const readSession = (session: unknown): SessionInfo | null => {
 export const readRecord = (record: unknown): AttendanceInfo | null => {
   if (!asRecord(record)) return null;
   const studentField = pickFirst(record, ['student']);
+  const rawAttendanceStatus = asText(pickFirst(record, ['attendanceStatus'])).toUpperCase();
+  const attendanceStatus =
+    rawAttendanceStatus === 'ON_TIME' ||
+    rawAttendanceStatus === 'LATE' ||
+    rawAttendanceStatus === 'EXCUSED'
+      ? rawAttendanceStatus
+      : undefined;
+  const rawLateMinutes = pickFirst(record, ['lateMinutes']);
+
   return {
     id: asId(pickFirst(record, ['id', 'attendanceId'])),
     sessionId: asId(pickFirst(record, ['sessionId'])),
@@ -173,6 +182,9 @@ export const readRecord = (record: unknown): AttendanceInfo | null => {
       asId(pickFirst(record, ['studentId'])) ??
       asId(pickFirst(studentField, ['id', 'studentId', 'nim'])),
     timestamp: pickFirst(record, ['timestamp', 'attendedAt', 'createdAt', 'checkInTime', 'time']),
+    status: asText(pickFirst(record, ['status'])) || undefined,
+    attendanceStatus,
+    lateMinutes: typeof rawLateMinutes === 'number' ? rawLateMinutes : undefined,
     notes: asText(
       pickFirst(record, ['notes', 'note', 'tableNumber', 'deskNumber', 'seat', 'position'])
     ),

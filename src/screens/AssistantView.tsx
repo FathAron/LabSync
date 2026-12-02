@@ -9,8 +9,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 
 import { useApp } from '../context/AppContext';
+import { closeSessionAttendanceChallenge } from '../services/attendanceQrService';
 import type {
   CreateSessionInput,
   Laboratory,
@@ -56,6 +58,7 @@ type ConfirmAction = {
 type AssistantTab = 'dashboard' | 'practicum' | 'leave' | 'maps';
 
 export const AssistantView = () => {
+  const router = useRouter();
   const { currentUser, showToast, syncError } = useApp();
 
   const {
@@ -99,7 +102,11 @@ export const AssistantView = () => {
     loading: finesLoading,
   } = useFines();
 
-  const [activeTab, setActiveTab] = useState<AssistantTab>('practicum');
+  const [activeTab, setActiveTab] = useState<AssistantTab>(() =>
+    currentUser?.assistantRole?.trim().toLowerCase() === 'aslab'
+      ? 'dashboard'
+      : 'practicum'
+  );
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [recapSessionId, setRecapSessionId] = useState<string | null>(null);
@@ -228,20 +235,45 @@ export const AssistantView = () => {
 
     setActionSubmitting(true);
     try {
-      const result =
-        confirmAction.type === 'open'
-          ? await openSession(confirmAction.session.id)
-          : await closeSession(confirmAction.session.id);
-
-      if (result.ok) {
-        showToast(result.message, 'success');
-        setConfirmAction(null);
+      const targetSession = confirmAction.session;
+      if (confirmAction.type === 'open') {
+        const result = await openSession(targetSession.id);
+        if (result.ok) {
+          showToast(
+            'Sesi praktikum dimulai! Menampilkan QR Code & Kode 6 Digit.',
+            'success'
+          );
+          setConfirmAction(null);
+          router.push({
+            pathname: '/assistant/qr/[sessionId]',
+            params: { sessionId: targetSession.id },
+          });
+        } else {
+          showToast(result.message, 'error');
+        }
       } else {
-        showToast(result.message, 'error');
+        const challengeClose = await closeSessionAttendanceChallenge(targetSession.id);
+        const result = challengeClose.ok
+          ? { ok: true, message: 'Sesi praktikum dan token QR berhasil ditutup.' }
+          : await closeSession(targetSession.id);
+
+        if (result.ok) {
+          showToast(result.message, 'success');
+          setConfirmAction(null);
+        } else {
+          showToast(result.message, 'error');
+        }
       }
     } finally {
       setActionSubmitting(false);
     }
+  };
+
+  const handleOpenQrScreen = (sessionId: string) => {
+    router.push({
+      pathname: '/assistant/qr/[sessionId]',
+      params: { sessionId },
+    });
   };
 
   // CREATE / UPDATE
@@ -296,15 +328,42 @@ export const AssistantView = () => {
   };
 
   // RENDER HEADER
+  const activeScopedSession = useMemo(
+    () => scopedSessions.find((s) => s.status === 'ACTIVE') ?? null,
+    [scopedSessions]
+  );
+
   const renderHeader = () => (
     <View style={styles.headerBlock}>
       {isAsprak ? (
         <View style={styles.roleScopeBanner}>
-          <Ionicons name="shield-checkmark-outline" size={16} color={colors.mochaDark} />
+          <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
           <Text style={styles.roleScopeText}>
-            Mode Asprak · Mengelola kelas & sesi praktikum penugasan Anda
+            Mode Asprak · Mengelola sesi & presensi QR kelas penugasan Anda
           </Text>
         </View>
+      ) : null}
+
+      {activeScopedSession ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => handleOpenQrScreen(activeScopedSession.id)}
+          style={({ pressed }) => [styles.activeQrHero, pressed && styles.btnPressed]}
+        >
+          <View style={styles.activeQrHeroIcon}>
+            <Ionicons name="qr-code-outline" size={24} color="#FFFFFF" />
+          </View>
+          <View style={styles.activeQrHeroText}>
+            <Text style={styles.activeQrHeroOverline}>SESI SEDANG BERLANGSUNG</Text>
+            <Text style={styles.activeQrHeroTitle} numberOfLines={1}>
+              {activeScopedSession.courseName}
+            </Text>
+            <Text style={styles.activeQrHeroSub} numberOfLines={1}>
+              {activeScopedSession.moduleCode} · {formatDisplayClass(activeScopedSession.className)} · Ketuk untuk QR & Monitoring
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#FFFFFF" />
+        </Pressable>
       ) : null}
 
       {/* QUICK ACTIONS ROW */}
@@ -379,14 +438,14 @@ export const AssistantView = () => {
       {/* METRICS ROW */}
       <View style={styles.statsRow}>
         <View style={[styles.statCard, styles.statCardActive]}>
-          <Text style={[styles.statValue, { color: '#2B5A33' }]}>
+          <Text style={[styles.statValue, { color: colors.successDark }]}>
             {stats.activeCount}
           </Text>
-          <Text style={styles.statLabel}>Sesi Dibuka</Text>
+          <Text style={styles.statLabel}>Sesi Aktif</Text>
         </View>
 
         <View style={[styles.statCard, styles.statCardPresent]}>
-          <Text style={[styles.statValue, { color: '#6A4F1D' }]}>
+          <Text style={[styles.statValue, { color: colors.primary }]}>
             {stats.totalPresent}
           </Text>
           <Text style={styles.statLabel}>Total Hadir</Text>
@@ -514,8 +573,8 @@ export const AssistantView = () => {
                   pressed && styles.btnPressed,
                 ]}
               >
-                <Ionicons name="play-circle-outline" size={17} color="#2B5A33" />
-                <Text style={styles.btnSuccessText}>Buka Sesi</Text>
+                <Ionicons name="play-circle-outline" size={17} color={colors.successDark} />
+                <Text style={styles.btnSuccessText}>Mulai Praktikum</Text>
               </Pressable>
 
               <Pressable
@@ -550,17 +609,31 @@ export const AssistantView = () => {
             <>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setRecapSessionId(item.id)}
+                onPress={() => handleOpenQrScreen(item.id)}
                 style={({ pressed }) => [
                   styles.btn,
                   styles.btnPrimary,
-                  { flex: 1.4 },
+                  { flex: 1.5 },
                   pressed && styles.btnPressed,
                 ]}
               >
-                <Ionicons name="people-outline" size={17} color={colors.primaryText} />
-                <Text style={styles.btnPrimaryText}>
-                  Rekap Presensi ({presentCount})
+                <Ionicons name="qr-code-outline" size={17} color={colors.primaryText} />
+                <Text style={styles.btnPrimaryText}>Tampilkan QR</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setRecapSessionId(item.id)}
+                style={({ pressed }) => [
+                  styles.btn,
+                  styles.btnSecondary,
+                  { flex: 1 },
+                  pressed && styles.btnPressed,
+                ]}
+              >
+                <Ionicons name="people-outline" size={16} color={colors.text} />
+                <Text style={styles.btnSecondaryText}>
+                  Rekap ({presentCount})
                 </Text>
               </Pressable>
 
@@ -570,12 +643,12 @@ export const AssistantView = () => {
                 style={({ pressed }) => [
                   styles.btn,
                   styles.btnDangerOutline,
-                  { flex: 1 },
+                  { flex: 0.9 },
                   pressed && styles.btnPressed,
                 ]}
               >
                 <Ionicons name="lock-closed-outline" size={16} color={colors.danger} />
-                <Text style={styles.btnDangerOutlineText}>Tutup Sesi</Text>
+                <Text style={styles.btnDangerOutlineText}>Tutup</Text>
               </Pressable>
             </>
           ) : null}
@@ -903,9 +976,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.sageSoft,
+    backgroundColor: colors.primarySoft,
     borderWidth: 1,
-    borderColor: '#C6DEC8',
+    borderColor: '#D6E2F0',
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
@@ -914,8 +987,44 @@ const styles = StyleSheet.create({
   roleScopeText: {
     flex: 1,
     fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  activeQrHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  activeQrHeroIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeQrHeroText: {
+    flex: 1,
+    gap: 2,
+  },
+  activeQrHeroOverline: {
+    fontSize: 10,
     fontWeight: '700',
-    color: colors.mochaDark,
+    letterSpacing: 0.7,
+    color: '#93C5FD',
+  },
+  activeQrHeroTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  activeQrHeroSub: {
+    fontSize: 12,
+    color: '#CBD5E1',
   },
   managementRow: {
     flexDirection: 'row',
@@ -990,15 +1099,15 @@ const styles = StyleSheet.create({
     ...theme.shadows.card,
   },
   statCardActive: {
-    backgroundColor: '#EDF5EE',
-    borderColor: '#C6DEC8',
+    backgroundColor: colors.successSoft,
+    borderColor: '#A7F3D0',
   },
   statCardPresent: {
-    backgroundColor: colors.warningSoft,
-    borderColor: '#F5DEB3',
+    backgroundColor: colors.primarySoft,
+    borderColor: '#BFDBFE',
   },
   statCardClosed: {
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surfaceSubtle,
     borderColor: colors.border,
   },
   statValue: {
@@ -1167,29 +1276,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   btnSuccess: {
-    backgroundColor: '#EDF5EE',
+    backgroundColor: colors.successSoft,
     borderWidth: 1,
-    borderColor: '#C6DEC8',
+    borderColor: '#A7F3D0',
   },
   btnDangerOutline: {
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#F8CCD4',
+    borderColor: '#FECACA',
   },
   btnSecondary: {
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderDark,
   },
   btnPrimaryText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.primaryText,
   },
   btnSuccessText: {
     fontSize: 13,
-    fontWeight: '800',
-    color: '#2B5A33',
+    fontWeight: '700',
+    color: colors.successDark,
   },
   btnDangerOutlineText: {
     fontSize: 13,

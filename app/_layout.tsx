@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Stack, useRouter, useSegments, type Href } from 'expo-router';
+import { Stack, usePathname, useRouter, useSegments, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import {
@@ -17,7 +17,6 @@ import {
 import { FeedbackToast } from '../src/components/FeedbackToast';
 import { Header } from '../src/components/Header';
 import { AppProvider, useApp } from '../src/context/AppContext';
-import { AssistantView } from '../src/screens/AssistantView';
 import { resolveNotificationTargetPath } from '../src/services/notificationService';
 import { colors, spacing } from '../src/styles/theme';
 
@@ -62,6 +61,7 @@ if (Platform.OS !== 'web') {
 const AppShell = () => {
   const router = useRouter();
   const segments = useSegments();
+  const pathname = usePathname();
 
   const {
     currentUser,
@@ -267,18 +267,19 @@ const AppShell = () => {
 
     const inAuthGroup = segments[0] === '(auth)';
     const inStudentGroup = segments[0] === 'student';
+    const inAssistantGroup = segments[0] === 'assistant';
 
     if (!currentUser) {
       if (!inAuthGroup) {
-        router.replace('/(auth)/login');
+        router.replace('/(auth)/welcome');
       }
       return;
     }
 
     if (currentRole === 'student' && !inStudentGroup) {
       router.replace('/student');
-    } else if (currentRole === 'assistant' && inAuthGroup) {
-      router.replace('/');
+    } else if (currentRole === 'assistant' && !inAssistantGroup) {
+      router.replace('/assistant');
     }
   }, [
     authLoading,
@@ -305,31 +306,23 @@ const AppShell = () => {
     );
   }
 
+  const hideGlobalHeader =
+    !currentUser ||
+    segments[0] === '(auth)' ||
+    pathname === '/student/scanner' ||
+    pathname.startsWith('/assistant/qr');
+
   return (
     <View style={styles.root}>
-      {currentUser ? <Header /> : null}
+      {!hideGlobalHeader ? <Header /> : null}
 
       <View style={styles.content}>
-        <View
-          style={[
-            styles.layer,
-            currentUser && currentRole === 'assistant'
-              ? styles.hidden
-              : null,
-          ]}
-        >
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="(auth)" />
-            <Stack.Screen name="student" />
-          </Stack>
-        </View>
-
-        {currentUser && currentRole === 'assistant' ? (
-          <View style={styles.layer}>
-            <AssistantView />
-          </View>
-        ) : null}
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(auth)" />
+          <Stack.Screen name="student" />
+          <Stack.Screen name="assistant" />
+        </Stack>
       </View>
 
       <FeedbackToast />
@@ -351,12 +344,6 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-  },
-  layer: {
-    flex: 1,
-  },
-  hidden: {
-    display: 'none',
   },
   loadingRoot: {
     flex: 1,

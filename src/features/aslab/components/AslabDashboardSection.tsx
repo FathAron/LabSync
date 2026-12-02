@@ -48,20 +48,20 @@ const LAB_STATUS_STYLE: Record<
   LabActivityStatus,
   { bg: string; fg: string; dot: string }
 > = {
-  ACTIVE: { bg: '#E2EDE3', fg: '#2A5731', dot: colors.sage },
-  UPCOMING: { bg: '#FDF5E6', fg: '#7D5711', dot: colors.butterCream },
-  IDLE: { bg: '#EDE8DF', fg: '#5E5745', dot: colors.neutral },
+  ACTIVE: { bg: colors.successSoft, fg: colors.successDark, dot: colors.success },
+  UPCOMING: { bg: colors.warningSoft, fg: colors.warningDark, dot: colors.warning },
+  IDLE: { bg: colors.neutralSoft, fg: colors.neutralDark, dot: colors.neutral },
 };
 
 const INVOICE_STATUS_META: Record<
   FineInvoice['status'],
   { label: string; bg: string; fg: string }
 > = {
-  PAID: { label: 'Lunas', bg: '#E2EDE3', fg: '#2A5731' },
-  PENDING: { label: 'Menunggu', bg: '#FDF5E6', fg: '#7D5711' },
-  UNPAID: { label: 'Belum Bayar', bg: '#FCE8EC', fg: '#A31D36' },
-  FAILED: { label: 'Gagal', bg: '#FCE8EC', fg: '#A31D36' },
-  WAIVED: { label: 'Dibebaskan', bg: '#EDE8DF', fg: '#5E5745' },
+  PAID: { label: 'Lunas', bg: colors.successSoft, fg: colors.successDark },
+  PENDING: { label: 'Menunggu', bg: colors.warningSoft, fg: colors.warningDark },
+  UNPAID: { label: 'Belum Bayar', bg: colors.dangerSoft, fg: colors.dangerDark },
+  FAILED: { label: 'Gagal', bg: colors.dangerSoft, fg: colors.dangerDark },
+  WAIVED: { label: 'Dibebaskan', bg: colors.neutralSoft, fg: colors.neutralDark },
 };
 
 export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({

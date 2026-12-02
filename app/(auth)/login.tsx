@@ -1,22 +1,22 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton, AppCard, AppInput } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
-import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../../src/styles/theme';
+import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../src/styles/theme';
 
 export default function LoginScreen() {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { login } = useApp();
 
@@ -28,8 +28,7 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     setErrorMsg(null);
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
+    if (!email.trim()) {
       setErrorMsg('Email wajib diisi.');
       return;
     }
@@ -40,7 +39,7 @@ export default function LoginScreen() {
 
     setSubmitting(true);
     try {
-      const res = await login(trimmedEmail, password);
+      const res = await login(email.trim(), password);
       if (!res.ok) {
         setErrorMsg(res.message);
       }
@@ -58,112 +57,117 @@ export default function LoginScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: Math.max(insets.top + spacing.md, spacing.xl),
-            paddingBottom: Math.max(insets.bottom + 140, spacing.xxl * 3),
+            paddingTop: Math.max(insets.top + spacing.lg, spacing.xl),
+            paddingBottom: Math.max(insets.bottom + spacing.xxl, 96),
           },
         ]}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          {/* Brand Header */}
-          <View style={styles.brandHeader}>
-            <View style={styles.logoBadge}>
-              <Ionicons name="flask" size={26} color={colors.primaryText} />
+          {/* Top Navigation & Brand Lockup */}
+          <View style={styles.topRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke beranda"
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/(auth)/welcome');
+                }
+              }}
+              style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+              hitSlop={8}
+            >
+              <Ionicons name="arrow-back" size={18} color={colors.text} />
+              <Text style={styles.backText}>Beranda</Text>
+            </Pressable>
+
+            <View style={styles.brandChip}>
+              <Ionicons name="flask-outline" size={14} color={colors.primary} />
+              <Text style={styles.brandChipText}>LabSync</Text>
             </View>
-            <Text style={styles.brandTitle}>LabSync</Text>
-            <Text style={styles.brandSubtitle}>
-              Sistem Presensi & Perizinan Praktikum
+          </View>
+
+          <View style={styles.headingBlock}>
+            <Text style={styles.title}>Masuk ke Akun</Text>
+            <Text style={styles.subtitle}>
+              Gunakan email dan kata sandi akun LabSync Anda untuk melanjutkan.
             </Text>
           </View>
 
-          {/* Login Card */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Masuk ke Akun</Text>
-            <Text style={styles.cardSubtitle}>
-              Gunakan email institusi terdaftar untuk mengakses jadwal dan absensi praktikum.
-            </Text>
-
+          <AppCard padding="lg" style={styles.card}>
             {errorMsg ? (
               <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                <Ionicons name="alert-circle" size={17} color={colors.danger} />
+                <Ionicons name="alert-circle" size={18} color={colors.danger} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
             ) : null}
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Email</Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="mail-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="nama@students.undip.ac.id"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  value={email}
-                  onChangeText={setEmail}
-                  editable={!submitting}
-                  returnKeyType="next"
-                />
-              </View>
-            </View>
+            <AppInput
+              label="Email"
+              placeholder="nama@universitas.ac.id"
+              leftIcon="mail-outline"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              value={email}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setEmail(v);
+              }}
+              editable={!submitting}
+              returnKeyType="next"
+            />
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Kata Sandi</Text>
-              <View style={styles.inputWrap}>
-                <Ionicons name="lock-closed-outline" size={18} color={colors.textMuted} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Masukkan kata sandi"
-                  placeholderTextColor={colors.textMuted}
-                  secureTextEntry={!showPassword}
-                  value={password}
-                  onChangeText={setPassword}
-                  editable={!submitting}
-                  returnKeyType="done"
-                  onSubmitEditing={handleLogin}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  hitSlop={8}
-                >
-                  <Ionicons
-                    name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={18}
-                    color={colors.textMuted}
-                  />
-                </Pressable>
-              </View>
-            </View>
+            <AppInput
+              label="Kata Sandi"
+              placeholder="Masukkan kata sandi"
+              leftIcon="lock-closed-outline"
+              rightIcon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+              rightIconLabel={
+                showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'
+              }
+              onRightIconPress={() => setShowPassword((prev) => !prev)}
+              secureTextEntry={!showPassword}
+              value={password}
+              onChangeText={(v) => {
+                setErrorMsg(null);
+                setPassword(v);
+              }}
+              editable={!submitting}
+              onSubmitEditing={handleLogin}
+            />
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={submitting}
-              onPress={handleLogin}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                pressed && styles.primaryBtnPressed,
-                submitting && styles.primaryBtnDisabled,
-              ]}
-            >
-              {submitting ? (
-                <ActivityIndicator color={colors.primaryText} />
-              ) : (
-                <Text style={styles.primaryBtnText}>Masuk ke Akun</Text>
-              )}
-            </Pressable>
-
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>Belum memiliki akun? </Text>
-              <Link href="/(auth)/register" asChild>
+            <View style={styles.forgotRow}>
+              <Link href="/(auth)/forgot-password" asChild>
                 <Pressable hitSlop={8}>
-                  <Text style={styles.footerLink}>Daftar Sekarang</Text>
+                  <Text style={styles.forgotLink}>Lupa kata sandi?</Text>
                 </Pressable>
               </Link>
             </View>
+
+            <AppButton
+              label={submitting ? 'Memproses...' : 'Masuk'}
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={submitting}
+              onPress={() => {
+                void handleLogin();
+              }}
+              style={styles.submitBtn}
+            />
+          </AppCard>
+
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>Belum memiliki akun? </Text>
+            <Link href="/(auth)/register" asChild>
+              <Pressable hitSlop={8}>
+                <Text style={styles.footerLink}>Daftar di sini</Text>
+              </Pressable>
+            </Link>
           </View>
         </View>
       </ScrollView>
@@ -178,136 +182,108 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
   container: {
     width: '100%',
     maxWidth: Math.min(CONTENT_MAX_WIDTH, 440),
     alignSelf: 'center',
+    gap: spacing.lg,
   },
-  brandHeader: {
+  topRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.xl,
+    justifyContent: 'space-between',
   },
-  logoBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.xl,
-    backgroundColor: colors.primary,
+  backBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-    ...theme.shadows.card,
+    gap: 6,
+    paddingVertical: 4,
   },
-  brandTitle: {
-    fontSize: 26,
-    fontWeight: '800',
+  backText: {
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.text,
-    letterSpacing: -0.3,
   },
-  brandSubtitle: {
-    marginTop: 4,
-    fontSize: 13,
-    color: colors.textMuted,
-    textAlign: 'center',
-    fontWeight: '500',
+  brandChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  brandChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  headingBlock: {
+    gap: 4,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.text,
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-    ...theme.shadows.card,
-  },
-  cardTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  cardSubtitle: {
-    fontSize: 12,
-    color: colors.textMuted,
-    lineHeight: 18,
-    marginTop: 3,
-    marginBottom: spacing.lg,
+    gap: 2,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#F8CCD4',
+    borderColor: '#FECACA',
     borderRadius: radius.md,
-    padding: spacing.sm,
+    padding: spacing.md,
     marginBottom: spacing.md,
-    gap: spacing.xs,
   },
   errorText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 13,
+    color: colors.dangerDark,
+    fontWeight: '500',
+    lineHeight: 18,
+  },
+  forgotRow: {
+    alignItems: 'flex-end',
+    marginTop: -4,
+    marginBottom: spacing.lg,
+  },
+  forgotLink: {
+    fontSize: 13,
     fontWeight: '600',
-    color: colors.danger,
-    lineHeight: 17,
+    color: colors.accent,
   },
-  fieldGroup: {
-    marginBottom: spacing.md,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 6,
-  },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    minHeight: 46,
-  },
-  input: {
-    flex: 1,
-    marginLeft: spacing.sm,
-    fontSize: 14,
-    color: colors.text,
-    paddingVertical: 10,
-  },
-  primaryBtn: {
-    marginTop: spacing.md,
-    backgroundColor: colors.primary,
-    borderRadius: radius.lg,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnPressed: {
-    opacity: 0.85,
-  },
-  primaryBtnDisabled: {
-    opacity: 0.65,
-  },
-  primaryBtnText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.primaryText,
+  submitBtn: {
+    marginTop: spacing.xs,
   },
   footerRow: {
-    marginTop: spacing.xl,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
   },
   footerText: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.textSecondary,
   },
   footerLink: {
     fontSize: 13,
-    fontWeight: '800',
-    color: colors.primaryDark,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

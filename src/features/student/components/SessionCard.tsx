@@ -31,6 +31,7 @@ interface Props {
   attendance: AttendanceInfo | null;
   attended: boolean;
   onPressAttend: (session: SessionInfo) => void;
+  onPressManualCode?: (session: SessionInfo) => void;
 }
 
 const SessionCard = ({
@@ -38,6 +39,7 @@ const SessionCard = ({
   attendance,
   attended,
   onPressAttend,
+  onPressManualCode,
 }: Props) => {
   const meta = STATUS_META[session.status];
   const canAttend = session.status === SESSION_STATUS.ACTIVE && !attended;
@@ -123,7 +125,7 @@ const SessionCard = ({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={meta.buttonLabel}
+            accessibilityLabel={canAttend ? 'Scan QR Presensi' : meta.buttonLabel}
             accessibilityState={{ disabled: !canAttend }}
             disabled={!canAttend}
             onPress={() => {
@@ -137,7 +139,7 @@ const SessionCard = ({
           >
             {canAttend ? (
               <Ionicons
-                name="finger-print-outline"
+                name="qr-code-outline"
                 size={18}
                 color="#FFFFFF"
                 style={styles.btnIcon}
@@ -149,9 +151,23 @@ const SessionCard = ({
                 !canAttend && styles.buttonTextDisabled,
               ]}
             >
-              {meta.buttonLabel}
+              {canAttend ? 'Scan QR Presensi' : meta.buttonLabel}
             </Text>
           </Pressable>
+
+          {canAttend && onPressManualCode ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onPressManualCode(session)}
+              style={({ pressed }) => [
+                styles.manualLinkBtn,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Ionicons name="keypad-outline" size={15} color={colors.primary} />
+              <Text style={styles.manualLinkText}>Gunakan Kode Presensi 6 Digit</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
     </View>
@@ -279,6 +295,21 @@ const styles = StyleSheet.create({
   },
   buttonTextDisabled: {
     color: colors.textMuted,
+  },
+  manualLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+  },
+  manualLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.primary,
   },
   attendedBox: {
     marginTop: spacing.md,
