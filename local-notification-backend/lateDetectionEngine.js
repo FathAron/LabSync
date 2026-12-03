@@ -4,6 +4,9 @@ const DEFAULT_FINE_AMOUNT = 10000;
 /**
  * Mengonversi tanggal (YYYY-MM-DD) dan jam mulai (HH:mm) Asia/Jakarta (+07:00)
  * menjadi epoch milidetik UTC.
+ * - Tugas: Mem-parsing string tanggal dan waktu sesi menjadi timestamp UTC milidetik dengan offset WIB (-7 jam).
+ * - Mengurus: Validasi format dan rentang angka tanggal/waktu sesi.
+ * - Berkaitan dengan: `evaluatePunctuality` di `lateDetectionEngine.js`.
  */
 const parseJakartaSessionStartMs = (dateStr, startTimeStr) => {
   if (typeof dateStr !== 'string' || typeof startTimeStr !== 'string') {
@@ -37,6 +40,12 @@ const parseJakartaSessionStartMs = (dateStr, startTimeStr) => {
   return Number.isFinite(utcMs) ? utcMs : null;
 };
 
+/**
+ * Mengevaluasi ketepatan waktu presensi praktikan terhadap jadwal mulai sesi dan masa tenggang.
+ * - Tugas: Menentukan status `EXCUSED`, `ON_TIME`, atau `LATE`, menghitung menit keterlambatan, dan menentukan apakah perlu dikenakan denda.
+ * - Mengurus: Data waktu mulai sesi, `gracePeriodMinutes`, timestamp presensi, dan status izin yang disetujui.
+ * - Berkaitan dengan: `parseJakartaSessionStartMs`, `processAttendanceForFine`, dan `attendanceEngine.js`.
+ */
 const evaluatePunctuality = ({
   sessionDate,
   sessionStartTime,
@@ -102,6 +111,12 @@ const evaluatePunctuality = ({
   };
 };
 
+/**
+ * Menentukan nominal denda default dari environment variable atau konstanta bawaan.
+ * - Tugas: Membaca `process.env.DEFAULT_FINE_AMOUNT` jika valid dan positif, atau mengembalikan `DEFAULT_FINE_AMOUNT`.
+ * - Mengurus: Konfigurasi nominal denda default.
+ * - Berkaitan dengan: `processAttendanceForFine` dan `attendanceEngine.js` (`resolveEffectivePolicy`).
+ */
 const resolveDefaultFineAmount = () => {
   const fromEnv = Number(process.env.DEFAULT_FINE_AMOUNT);
   return Number.isFinite(fromEnv) && fromEnv > 0
@@ -112,6 +127,9 @@ const resolveDefaultFineAmount = () => {
 /**
  * Mengevaluasi presensi terhadap batas grace period dan membuat fineInvoices/${sessionId}_${studentId}
  * secara idempoten (maksimal 1 tagihan per kejadian keterlambatan).
+ * - Tugas: Memeriksa izin disetujui, sesi, dan kebijakan laboratorium dalam transaksi Firestore, lalu memperbarui status presensi serta menerbitkan tagihan denda jika terlambat.
+ * - Mengurus: Koleksi Firestore `attendance`, `fineInvoices`, `sessions`, `laboratories`, dan `leaveRequests`.
+ * - Berkaitan dengan: `evaluatePunctuality`, `resolveDefaultFineAmount`, dan listener `watchAttendance` di `local-notification-backend/index.js`.
  */
 const processAttendanceForFine = async ({ db, attendanceId, attendanceData }) => {
   const sessionId = String(attendanceData?.sessionId || '').trim();
@@ -281,6 +299,9 @@ const processAttendanceForFine = async ({ db, attendanceId, attendanceData }) =>
 /**
  * Membebaskan tagihan denda dan menandai presensi sebagai EXCUSED
  * saat izin praktikan disetujui (APPROVED).
+ * - Tugas: Mengubah status tagihan `fineInvoices` yang belum dibayar menjadi `WAIVED` dan memperbarui atau membuat dokumen `attendance` berstatus `EXCUSED`.
+ * - Mengurus: Transaksi Firestore pada koleksi `fineInvoices` dan `attendance`.
+ * - Berkaitan dengan: Listener `watchLeaveRequests` di `local-notification-backend/index.js` dan fitur persetujuan izin.
  */
 const handleApprovedLeaveExemption = async ({ db, leaveData }) => {
   const sessionId = String(leaveData?.sessionId || '').trim();

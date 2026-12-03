@@ -30,6 +30,12 @@ type PendingNotification =
       path: string;
     };
 
+/**
+ * Fungsi type-guard untuk memvalidasi apakah path tujuan dari notifikasi termasuk rute praktikan yang diizinkan.
+ * - Tugas: Memastikan nilai berupa string path internal yang valid (diawali `/` tunggal) dan berada dalam daftar rute `/student/*`.
+ * - Mengurus: Validasi keamanan path navigasi dari payload notifikasi sebelum diteruskan ke router.
+ * - Berkaitan dengan: `handleNotificationResponse` di `AppShell`.
+ */
 const isAllowedNotificationPath = (value: unknown): value is string => {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) {
     return false;
@@ -64,6 +70,12 @@ if (Platform.OS !== 'web') {
   }
 }
 
+/**
+ * Komponen shell utama aplikasi yang mengelola guard autentikasi, routing berbasis peran, dan notifikasi push.
+ * - Tugas: Menangani inisialisasi channel/listener notifikasi, pengalihan rute otomatis sesuai `currentRole`, serta menampilkan `Header`, `Stack`, dan `FeedbackToast`.
+ * - Mengurus: State autentikasi (`authLoading`, `currentUser`, `currentRole`), ref `pendingNotification`, dan visibilitas header global.
+ * - Berkaitan dengan: `AppContext` (`useApp`), `notificationService` (`resolveNotificationTargetPath`), `Header`, `FeedbackToast`, dan `expo-notifications`.
+ */
 const AppShell = () => {
   const router = useRouter();
   const segments = useSegments();
@@ -77,6 +89,12 @@ const AppShell = () => {
 
   const pendingNotification = useRef<PendingNotification | null>(null);
 
+  /**
+   * Mengarahkan navigasi aplikasi berdasarkan data target notifikasi yang diterima.
+   * - Tugas: Menyimpan notifikasi ke `pendingNotification` jika sesi belum siap, atau langsung melakukan `router.push` sesuai peran pengguna.
+   * - Mengurus: Ref `pendingNotification` dan navigasi ke rute `/student` atau path tujuan lainnya.
+   * - Berkaitan dengan: `handleNotificationResponse`, `expo-router` (`useRouter`), dan `AppContext`.
+   */
   // Navigasi berdasarkan data notifikasi.
   const navigateFromNotification = useCallback(
     (target: PendingNotification) => {
@@ -125,6 +143,12 @@ const AppShell = () => {
     [authLoading, currentUser, currentRole, router]
   );
 
+  /**
+   * Memproses respons ketika pengguna mengetuk notifikasi push atau notifikasi terakhir saat aplikasi dibuka.
+   * - Tugas: Mengekstrak payload data notifikasi (`SESSION_OPENED` atau path lainnya), memvalidasi path, lalu memanggil `navigateFromNotification`.
+   * - Mengurus: Payload `Notifications.NotificationResponse` dan pembersihan `clearLastNotificationResponse` pada platform native.
+   * - Berkaitan dengan: `navigateFromNotification`, `isAllowedNotificationPath`, dan `resolveNotificationTargetPath`.
+   */
   // Membaca data ketika pengguna mengetuk notifikasi.
   const handleNotificationResponse = useCallback(
     (response: Notifications.NotificationResponse) => {
@@ -312,6 +336,12 @@ const AppShell = () => {
   );
 };
 
+/**
+ * Komponen root layout aplikasi LabSync yang membungkus seluruh pohon navigasi.
+ * - Tugas: Menyediakan context global aplikasi melalui `AppProvider`, mengatur `StatusBar`, dan merender `AppShell`.
+ * - Mengurus: Provider state global aplikasi dan konfigurasi status bar tingkat root.
+ * - Berkaitan dengan: `AppProvider` (`src/context/AppContext`), `AppShell`, dan `expo-status-bar`.
+ */
 const RootLayout = () => (
   <AppProvider>
     <StatusBar style="dark" />

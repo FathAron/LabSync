@@ -55,17 +55,37 @@ let registrationInFlight: {
   promise: Promise<NotificationServiceResult>;
 } | null = null;
 
+/**
+ * - Tugas: Membentuk kunci penyimpanan lokal AsyncStorage untuk Expo Push Token milik pengguna tertentu.
+ * - Mengurus: Penamaan key cache token berdasarkan `uid`.
+ * - Berkaitan dengan: `disableStoredTokenForUser` dan `performRegistration`.
+ */
 const getStorageKey = (uid: string): string =>
   `${STORAGE_KEY_PREFIX}${uid}`;
 
+/**
+ * - Tugas: Mengodekan Expo Push Token agar aman digunakan sebagai ID dokumen di Firestore.
+ * - Mengurus: Encoding URI pada string token.
+ * - Berkaitan dengan: `disableTokenForUser` dan `performRegistration`.
+ */
 const getTokenDocumentId = (token: string): string =>
   encodeURIComponent(token);
 
+/**
+ * - Tugas: Mengambil EAS Project ID dari konfigurasi Expo (`Constants`) untuk keperluan pembuatan Expo Push Token.
+ * - Mengurus: Pembacaan konfigurasi `easConfig` atau `expoConfig.extra.eas`.
+ * - Berkaitan dengan: `performRegistration` dan `expo-constants`.
+ */
 const getProjectId = (): string | null =>
   Constants.easConfig?.projectId ??
   Constants.expoConfig?.extra?.eas?.projectId ??
   null;
 
+/**
+ * - Tugas: Mengekstrak kode error Firebase dalam huruf kecil secara aman dari objek error.
+ * - Mengurus: Properti `code` pada error Firestore/FCM.
+ * - Berkaitan dengan: `getServiceErrorCode`.
+ */
 const readFirebaseErrorCode = (error: unknown): string => {
   if (typeof error !== 'object' || error === null || !('code' in error)) {
     return '';
@@ -74,6 +94,11 @@ const readFirebaseErrorCode = (error: unknown): string => {
   return String((error as { code?: unknown }).code ?? '').toLowerCase();
 };
 
+/**
+ * - Tugas: Memetakan error Firebase/Expo Push menjadi `NotificationServiceErrorCode` yang terstruktur.
+ * - Mengurus: Klasifikasi error jaringan, izin Firestore, dan token messaging.
+ * - Berkaitan dengan: `readFirebaseErrorCode`, `disableStoredTokenForUser`, dan `performRegistration`.
+ */
 const getServiceErrorCode = (error: unknown): NotificationServiceErrorCode => {
   const code = readFirebaseErrorCode(error);
 
@@ -93,6 +118,11 @@ const getServiceErrorCode = (error: unknown): NotificationServiceErrorCode => {
   return 'FIRESTORE_ERROR';
 };
 
+/**
+ * - Tugas: Membuat objek hasil gagal `NotificationServiceResult` yang seragam.
+ * - Mengurus: Format pesan dan kode error layanan notifikasi.
+ * - Berkaitan dengan: `disableStoredTokenForUser`, `performRegistration`, `registerPushTokenForCurrentUser`, dan `disablePushTokenForCurrentUser`.
+ */
 const makeFailure = (
   message: string,
   errorCode: NotificationServiceErrorCode
@@ -102,6 +132,11 @@ const makeFailure = (
   errorCode,
 });
 
+/**
+ * - Tugas: Menandai dokumen push token tertentu di Firestore menjadi nonaktif (`enabled: false`).
+ * - Mengurus: Dokumen pada subkoleksi `users/{uid}/pushTokens` di Firestore.
+ * - Berkaitan dengan: `disableStoredTokenForUser` dan `performRegistration`.
+ */
 const disableTokenForUser = async (
   uid: string,
   token: string
@@ -123,6 +158,11 @@ const disableTokenForUser = async (
   }
 };
 
+/**
+ * - Tugas: Membaca push token yang tersimpan di AsyncStorage untuk `uid` terkait, menonaktifkannya di Firestore, lalu menghapus cache lokalnya.
+ * - Mengurus: Cache AsyncStorage dan status token pada Firestore.
+ * - Berkaitan dengan: `getStorageKey`, `disableTokenForUser`, `performRegistration`, dan `disablePushTokenForCurrentUser`.
+ */
 const disableStoredTokenForUser = async (
   uid: string
 ): Promise<NotificationServiceResult> => {
@@ -161,6 +201,11 @@ const disableStoredTokenForUser = async (
   }
 };
 
+/**
+ * - Tugas: Menjalankan alur lengkap pendaftaran Expo Push Token untuk user yang sedang login (cek platform, izin, Project ID, perolehan token, penonaktifan token lama, dan penyimpanan ke Firestore serta AsyncStorage).
+ * - Mengurus: Autentikasi Firebase, izin `expo-notifications`, Firestore `users/{uid}/pushTokens`, dan cache AsyncStorage.
+ * - Berkaitan dengan: `permissionService`, `firebaseConfig`, `disableStoredTokenForUser`, `disableTokenForUser`, dan `registerPushTokenForCurrentUser`.
+ */
 const performRegistration = async (
   uid: string,
   options: RegisterOptions
@@ -298,8 +343,9 @@ const performRegistration = async (
 };
 
 /**
- * Mendaftarkan Expo Push Token milik akun yang sedang login.
- * Request permission dapat dimatikan ketika aplikasi hanya melakukan refresh token.
+ * - Tugas: Mendaftarkan dan menyinkronkan Expo Push Token milik akun yang sedang login dengan deduplikasi proses yang sedang berjalan (`registrationInFlight`).
+ * - Mengurus: State antrean registrasi per `uid` dan opsi permintaan izin awal (`requestPermission`).
+ * - Berkaitan dengan: `performRegistration`, `firebaseConfig.auth`, dan alur login/aktivasi aplikasi.
  */
 export const registerPushTokenForCurrentUser = (
   options: RegisterOptions = {}
@@ -326,7 +372,11 @@ export const registerPushTokenForCurrentUser = (
   return promise;
 };
 
-/** Menonaktifkan token perangkat sebelum Firebase melakukan logout. */
+/**
+ * - Tugas: Menonaktifkan push token perangkat milik pengguna yang sedang login sebelum proses logout Firebase dijalankan.
+ * - Mengurus: Status autentikasi pengguna saat ini dan penonaktifan token di Firestore/AsyncStorage.
+ * - Berkaitan dengan: `disableStoredTokenForUser`, `firebaseConfig.auth`, dan alur logout di `AuthContext`.
+ */
 export const disablePushTokenForCurrentUser = async (): Promise<NotificationServiceResult> => {
   const user = auth.currentUser;
 
@@ -352,6 +402,11 @@ export const disablePushTokenForCurrentUser = async (): Promise<NotificationServ
 // Enables instant push notifications even if the local PC backend is not running
 // ==========================================
 
+/**
+ * - Tugas: Mengirimkan batch pesan push notification langsung ke Expo Push API dalam potongan maksimal 100 pesan per permintaan.
+ * - Mengurus: Permintaan HTTP POST ke `https://exp.host/--/api/v2/push/send`, penghitungan jumlah terkirim, dan pengumpulan error tiket.
+ * - Berkaitan dengan: `dispatchSessionOpenedPush` dan `dispatchLeaveReviewedPush`.
+ */
 export const sendExpoPushMessages = async (
   messages: {
     to: string;
@@ -413,6 +468,11 @@ export const sendExpoPushMessages = async (
   return { success: errors.length === 0, sentCount, errors };
 };
 
+/**
+ * - Tugas: Mengumpulkan seluruh Expo Push Token aktif milik praktikan yang terdaftar atau cocok dengan kelas pada suatu sesi praktikum.
+ * - Mengurus: Query Firestore koleksi `classes`, `users` (role `student`), dan subkoleksi `pushTokens` yang aktif.
+ * - Berkaitan dengan: `classUtils.isClassMatching`, `dispatchSessionOpenedPush`, dan `Session`.
+ */
 export const getStudentPushTokensForSession = async (
   session: Session
 ): Promise<string[]> => {
@@ -495,6 +555,11 @@ export const getStudentPushTokensForSession = async (
   return Array.from(tokens);
 };
 
+/**
+ * - Tugas: Mengirimkan push notification ke seluruh praktikan kelas terkait ketika asisten membuka sesi praktikum, dengan pencatatan lock idempoten di Firestore.
+ * - Mengurus: Dokumen lock pada koleksi `notificationDispatches`, pengambilan token praktikan, dan pengiriman pesan via Expo Push API.
+ * - Berkaitan dengan: `getStudentPushTokensForSession`, `sendExpoPushMessages`, dan fitur buka sesi asisten.
+ */
 export const dispatchSessionOpenedPush = async (
   session: Session,
   assistant: UserProfile | null
@@ -589,6 +654,11 @@ export const dispatchSessionOpenedPush = async (
   }
 };
 
+/**
+ * - Tugas: Mengirimkan push notification kepada praktikan ketika pengajuan izinnya disetujui atau ditolak oleh asisten.
+ * - Mengurus: Dokumen idempoten di `notificationDispatches`, query `pushTokens` milik praktikan, dan pengiriman pesan via Expo Push API.
+ * - Berkaitan dengan: `sendExpoPushMessages` dan fitur review izin asisten (`leaveService`).
+ */
 export const dispatchLeaveReviewedPush = async (
   leave: {
     id: string;
@@ -692,6 +762,11 @@ export interface PaymentNotificationPayload {
   url: '/student/payments';
 }
 
+/**
+ * - Tugas: Type guard untuk memeriksa apakah suatu nilai termasuk tipe notifikasi pembayaran/denda yang valid.
+ * - Mengurus: Validasi tipe `PaymentNotificationType` (`FINE_CREATED`, `PAYMENT_SUCCESS`, `PAYMENT_FAILED`).
+ * - Berkaitan dengan: `resolveNotificationTargetPath` dan `triggerPlaceholderPaymentNotification`.
+ */
 export const isPaymentNotificationType = (
   value: unknown
 ): value is PaymentNotificationType =>
@@ -699,6 +774,11 @@ export const isPaymentNotificationType = (
   value === 'PAYMENT_SUCCESS' ||
   value === 'PAYMENT_FAILED';
 
+/**
+ * - Tugas: Menentukan rute navigasi aplikasi tujuan berdasarkan payload `data` dari push notification yang diketuk pengguna.
+ * - Mengurus: Pemetaan tipe event notifikasi ke path Expo Router (`/student/payments`, `/student`, `/student/leave`).
+ * - Berkaitan dengan: `isPaymentNotificationType` dan handler respons notifikasi pada root layout/hook notifikasi.
+ */
 export const resolveNotificationTargetPath = (
   data: Record<string, unknown> | undefined
 ): string | null => {
@@ -720,8 +800,9 @@ export const resolveNotificationTargetPath = (
 };
 
 /**
- * Placeholder notifikasi lokal untuk simulasi event pembayaran/tagihan
- * sebelum backend Midtrans (Naufal) mengirim push notification terverifikasi.
+ * - Tugas: Memicu notifikasi lokal simulasi untuk event denda/pembayaran sebelum backend Midtrans mengirim push notification terverifikasi.
+ * - Mengurus: Penjadwalan notifikasi lokal via `Notifications.scheduleNotificationAsync` (atau pesan simulasi pada web).
+ * - Berkaitan dengan: `PaymentNotificationType`, `PaymentNotificationPayload`, dan layar pembayaran praktikan.
  */
 export const triggerPlaceholderPaymentNotification = async (
   type: PaymentNotificationType,

@@ -25,6 +25,12 @@ interface GeofenceStatusCardProps {
   onBack: () => void;
 }
 
+/**
+ * Kartu status kegagalan validasi lokasi GPS atau geofencing saat presensi.
+ * - Tugas: Menampilkan alasan kendala lokasi (di luar area, GPS mati, izin ditolak, akurasi rendah, mock location, atau lab belum dikonfigurasi) beserta aksi pemulihan.
+ * - Mengurus: Tampilan visual berbasis jenis `GeofenceIssueKind`, metrik jarak/radius/akurasi, dan tombol coba lagi atau buka pengaturan.
+ * - Berkaitan dengan: `geofenceErrors.ts`, `openDeviceSettings` di `permissionService`, dan alur verifikasi presensi mahasiswa.
+ */
 export const GeofenceStatusCard: React.FC<GeofenceStatusCardProps> = ({
   issue,
   retrying = false,
@@ -193,6 +199,12 @@ export const GeofenceStatusCard: React.FC<GeofenceStatusCardProps> = ({
   );
 };
 
+/**
+ * Baris metrik detail geofencing (seperti nama lab, jarak, radius, atau akurasi GPS).
+ * - Tugas: Merender satu baris label dan nilai dengan dukungan warna sorotan opsional.
+ * - Mengurus: Tata letak baris metrik di dalam kotak informasi `GeofenceStatusCard`.
+ * - Berkaitan dengan: Komponen `GeofenceStatusCard`.
+ */
 const MetricRow = ({
   label,
   value,

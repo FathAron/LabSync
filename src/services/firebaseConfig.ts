@@ -35,6 +35,11 @@ const safeConfig = isFirebaseConfigured
 
 export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(safeConfig);
 
+/**
+ * - Tugas: Membuat atau mengambil instance Firebase Auth yang sesuai dengan platform (web atau React Native).
+ * - Mengurus: Inisialisasi persistensi sesi menggunakan `AsyncStorage` pada perangkat mobile serta fallback ke `getAuth`.
+ * - Berkaitan dengan: `firebaseConfig` (`app`), `@react-native-async-storage/async-storage`, `authService`, dan seluruh service yang memakai `auth`.
+ */
 const createAuthInstance = (): Auth => {
   if (Platform.OS !== 'web') {
     const getRnPersistence = (

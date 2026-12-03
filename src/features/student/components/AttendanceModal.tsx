@@ -20,6 +20,13 @@ import { formatDisplayClass } from '../../../utils/classUtils';
 
 const NOTES_MAX_LENGTH = 30;
 
+/**
+ * Menampilkan satu baris pasangan label dan nilai informasi pada kartu modal.
+ *
+ * - **Tugas**: Merender baris label-nilai dengan fallback `'-'` jika nilai kosong.
+ * - **Mengurus**: Tampilan UI baris detail praktikan dan sesi di dalam modal.
+ * - **Berkaitan dengan**: Komponen `AttendanceModal` dan `styles.infoRow`.
+ */
 const InfoRow = ({ label, value }: { label: string; value: string }) => (
   <View style={styles.infoRow}>
     <Text style={styles.infoLabel}>{label}</Text>
@@ -35,6 +42,13 @@ interface Props {
   onSubmit: (notes: string) => Promise<SubmitResult>;
 }
 
+/**
+ * Modal konfirmasi presensi praktikan sebelum data kehadiran dikirim ke server.
+ *
+ * - **Tugas**: Menampilkan ringkasan data praktikan, detail sesi, input catatan meja, dan tombol simpan/batal.
+ * - **Mengurus**: State lokal `notes`, `saving`, `error`, ref `savingRef`, serta ukuran jendela untuk tinggi sheet.
+ * - **Berkaitan dengan**: `InfoRow`, `studentUtils` (`formatDateID`, `formatTimeRange`, `MESSAGES`), `formatDisplayClass`, dan callback `onSubmit`/`onClose`.
+ */
 const AttendanceModal = ({
   visible,
   session,
@@ -61,6 +75,13 @@ const AttendanceModal = ({
   const moduleText =
     [session.moduleCode, session.moduleTitle].filter(Boolean).join(' — ');
 
+  /**
+   * Menutup modal konfirmasi presensi dan mereset input catatan serta pesan error.
+   *
+   * - **Tugas**: Membatalkan pengisian presensi jika proses penyimpanan tidak sedang berjalan.
+   * - **Mengurus**: State `notes`, `error`, dan pengecekan `savingRef.current`.
+   * - **Berkaitan dengan**: Prop `onClose` pada `AttendanceModal` dan tombol tutup/batal modal.
+   */
   const handleCancel = () => {
     if (savingRef.current) return;
     setNotes('');
@@ -68,6 +89,13 @@ const AttendanceModal = ({
     onClose();
   };
 
+  /**
+   * Mengirim data presensi beserta catatan meja ke handler `onSubmit` secara aman dari klik ganda.
+   *
+   * - **Tugas**: Menjalankan `onSubmit(notes.trim())`, menutup modal saat berhasil, atau menampilkan pesan error saat gagal.
+   * - **Mengurus**: State `saving`, `error`, `notes`, dan lock `savingRef.current` selama request berlangsung.
+   * - **Berkaitan dengan**: Prop `onSubmit`, `onClose`, dan `MESSAGES.genericError` dari `studentUtils`.
+   */
   const handleSave = async () => {
     if (savingRef.current) return;
     savingRef.current = true;

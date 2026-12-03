@@ -19,12 +19,27 @@ import { auth, db, isFirebaseConfigured } from './firebaseConfig';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * - Tugas: Mengonversi nilai bertipe `unknown` menjadi `string` dengan nilai cadangan jika bukan string.
+ * - Mengurus: Sanitasi field bertipe teks dari dokumen Firestore.
+ * - Berkaitan dengan: `normalizePaymentTransaction`.
+ */
 const asString = (value: unknown, fallback = ''): string =>
   typeof value === 'string' ? value : fallback;
 
+/**
+ * - Tugas: Mengonversi nilai bertipe `unknown` menjadi angka finite dengan nilai cadangan jika tidak valid.
+ * - Mengurus: Sanitasi field numerik (seperti nominal tagihan) dari dokumen Firestore.
+ * - Berkaitan dengan: `normalizePaymentTransaction`.
+ */
 const asNumber = (value: unknown, fallback = 0): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
+/**
+ * - Tugas: Menentukan status transaksi pembayaran yang valid (`success`, `failed`, atau `pending`).
+ * - Mengurus: Normalisasi nilai status transaksi pembayaran dari Firestore.
+ * - Berkaitan dengan: `normalizePaymentTransaction` dan tipe `PaymentStatus`.
+ */
 const resolvePaymentStatus = (value: unknown): PaymentStatus => {
   if (value === 'success' || value === 'failed' || value === 'pending') {
     return value;
@@ -32,6 +47,11 @@ const resolvePaymentStatus = (value: unknown): PaymentStatus => {
   return 'pending';
 };
 
+/**
+ * - Tugas: Mengubah dokumen mentah Firestore menjadi objek `PaymentTransaction` yang terstruktur dan aman digunakan UI.
+ * - Mengurus: Data transaksi Midtrans Sandbox (orderId, invoiceId, snapToken, status, dan timestamp).
+ * - Berkaitan dengan: `subscribePaymentTransactionsForStudent`, `subscribeAllPaymentTransactions`, dan layar pembayaran.
+ */
 export const normalizePaymentTransaction = (
   raw: Record<string, unknown>,
   id: string
@@ -60,6 +80,11 @@ export const normalizePaymentTransaction = (
   updatedAt: asString(raw.updatedAt),
 });
 
+/**
+ * - Tugas: Mengurutkan daftar transaksi pembayaran dari yang paling baru berdasarkan `createdAt`.
+ * - Mengurus: Urutan array `PaymentTransaction[]` untuk tampilan riwayat transaksi.
+ * - Berkaitan dengan: `subscribePaymentTransactionsForStudent` dan `subscribeAllPaymentTransactions`.
+ */
 const sortTransactionsDesc = (
   items: PaymentTransaction[]
 ): PaymentTransaction[] =>
@@ -67,6 +92,11 @@ const sortTransactionsDesc = (
     (b.createdAt || '').localeCompare(a.createdAt || '')
   );
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` gagal yang seragam beserta kode error-nya.
+ * - Mengurus: Format respons error internal pada `paymentService`.
+ * - Berkaitan dengan: `createCheckoutTransaction` dan `syncTransactionStatus`.
+ */
 const makeError = <T = never>(
   message: string,
   errorCode: ApiErrorCode
@@ -77,6 +107,11 @@ const makeError = <T = never>(
   errorCode,
 });
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` berhasil yang seragam beserta payload datanya.
+ * - Mengurus: Format respons sukses internal pada `paymentService`.
+ * - Berkaitan dengan: `createCheckoutTransaction` dan `syncTransactionStatus`.
+ */
 const makeSuccess = <T>(message: string, data: T): ApiResponse<T> => ({
   ok: true,
   success: true,
@@ -84,12 +119,22 @@ const makeSuccess = <T>(message: string, data: T): ApiResponse<T> => ({
   data,
 });
 
+/**
+ * - Tugas: Mengambil base URL backend pembayaran dari variabel lingkungan Expo.
+ * - Mengurus: Resolusi URL backend pembayaran dengan fallback ke URL API presensi.
+ * - Berkaitan dengan: `backendUrl.resolveBackendBaseUrl`, `createCheckoutTransaction`, dan `syncTransactionStatus`.
+ */
 const getPaymentApiBaseUrl = (): string =>
   resolveBackendBaseUrl(
     process.env.EXPO_PUBLIC_PAYMENT_API_URL,
     process.env.EXPO_PUBLIC_ATTENDANCE_API_URL
   );
 
+/**
+ * - Tugas: Memetakan kode status HTTP dari backend menjadi `ApiErrorCode` standar aplikasi.
+ * - Mengurus: Konversi status HTTP (401, 403, 404, 409, 400/422, dll.) ke kode error domain.
+ * - Berkaitan dengan: `createCheckoutTransaction` dan `syncTransactionStatus`.
+ */
 const mapHttpErrorCode = (status: number): ApiErrorCode => {
   if (status === 401) return 'UNAUTHENTICATED';
   if (status === 403) return 'FORBIDDEN';
@@ -99,6 +144,11 @@ const mapHttpErrorCode = (status: number): ApiErrorCode => {
   return 'INTERNAL_ERROR';
 };
 
+/**
+ * - Tugas: Berlangganan pembaruan real-time daftar transaksi pembayaran milik seorang praktikan.
+ * - Mengurus: Listener `onSnapshot` koleksi `paymentTransactions` di Firestore yang difilter berdasarkan `studentId`.
+ * - Berkaitan dengan: `normalizePaymentTransaction`, `sortTransactionsDesc`, dan layar pembayaran praktikan.
+ */
 export const subscribePaymentTransactionsForStudent = (
   studentId: string,
   onData: (transactions: PaymentTransaction[]) => void,
@@ -132,6 +182,11 @@ export const subscribePaymentTransactionsForStudent = (
   );
 };
 
+/**
+ * - Tugas: Berlangganan pembaruan real-time seluruh transaksi pembayaran untuk kebutuhan pemantauan asisten/admin.
+ * - Mengurus: Listener `onSnapshot` seluruh koleksi `paymentTransactions` di Firestore.
+ * - Berkaitan dengan: `normalizePaymentTransaction`, `sortTransactionsDesc`, dan layar rekap pembayaran asisten.
+ */
 export const subscribeAllPaymentTransactions = (
   onData: (transactions: PaymentTransaction[]) => void,
   onError?: (error: Error) => void
@@ -159,6 +214,11 @@ export const subscribeAllPaymentTransactions = (
   );
 };
 
+/**
+ * - Tugas: Membuat transaksi checkout Midtrans Sandbox baru di backend untuk sebuah tagihan denda (`invoiceId`).
+ * - Mengurus: Autentikasi Firebase ID Token, HTTP POST `/api/payments/create-transaction` dengan timeout, serta penanganan error jaringan/API.
+ * - Berkaitan dengan: `getPaymentApiBaseUrl`, `firebaseConfig.auth`, dan fitur pembayaran denda praktikan.
+ */
 export const createCheckoutTransaction = async (
   invoiceId: string
 ): Promise<ApiResponse<CreateCheckoutTransactionResult>> => {
@@ -230,6 +290,11 @@ export const createCheckoutTransaction = async (
   }
 };
 
+/**
+ * - Tugas: Memeriksa dan menyinkronkan status transaksi pembayaran terbaru dari backend berdasarkan `orderId`.
+ * - Mengurus: Autentikasi Firebase ID Token, HTTP GET `/api/payments/status/:orderId` dengan timeout, dan pembaruan data `PaymentTransaction`.
+ * - Berkaitan dengan: `getPaymentApiBaseUrl`, `firebaseConfig.auth`, dan alur verifikasi status pembayaran.
+ */
 export const syncTransactionStatus = async (
   orderId: string
 ): Promise<ApiResponse<PaymentTransaction>> => {

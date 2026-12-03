@@ -28,6 +28,11 @@ type LeaveListener = (requests: LeaveRequest[]) => void;
 type ErrorListener = (message: string) => void;
 
 class LeaveServiceError extends Error {
+  /**
+   * - Tugas: Menginisialisasi instance `LeaveServiceError` dengan pesan dan kode error API spesifik.
+   * - Mengurus: Penyimpanan `code` (`ApiErrorCode`) dan nama error untuk identifikasi di `getErrorDetails`.
+   * - Berkaitan dengan: `reviewLeaveRequest` dan `getErrorDetails`.
+   */
   constructor(
     message: string,
     public readonly code: ApiErrorCode
@@ -37,6 +42,11 @@ class LeaveServiceError extends Error {
   }
 }
 
+/**
+ * - Tugas: Memetakan error internal `LeaveServiceError` maupun error Firebase menjadi kode dan pesan error yang ramah pengguna.
+ * - Mengurus: Konversi kode error Firestore (`permission-denied`, `unavailable`, `not-found`, dll.) ke `ApiErrorCode`.
+ * - Berkaitan dengan: `LeaveServiceError`, `createLeaveRequest`, dan `reviewLeaveRequest`.
+ */
 const getErrorDetails = (
   error: unknown
 ): { code: ApiErrorCode; message: string } => {
@@ -84,6 +94,11 @@ const getErrorDetails = (
   };
 };
 
+/**
+ * - Tugas: Mengonversi string tanggal ISO menjadi nilai timestamp numerik (milidetik) yang aman untuk pengurutan.
+ * - Mengurus: Parsing tanggal dengan fallback `0` jika string tidak valid.
+ * - Berkaitan dengan: `subscribeLeaveRequests`.
+ */
 const toTimestamp = (value: string): number => {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? timestamp : 0;
@@ -93,6 +108,9 @@ const toTimestamp = (value: string): number => {
  * Real-time listener pengajuan izin.
  * Student hanya menerima pengajuan miliknya.
  * Assistant menerima seluruh pengajuan.
+ * - Tugas: Memantau perubahan daftar pengajuan izin di Firestore secara real-time sesuai peran pengguna.
+ * - Mengurus: Query koleksi `leaveRequests`, pengurutan terbaru berdasarkan `createdAt`, dan callback data/error.
+ * - Berkaitan dengan: `firebaseConfig` (`db`), `toTimestamp`, serta layar/hook daftar izin praktikan dan asisten.
  */
 export const subscribeLeaveRequests = (
   user: UserProfile,
@@ -137,6 +155,9 @@ export const subscribeLeaveRequests = (
  * Membuat pengajuan izin praktikan.
  * AI hanya menyimpan informasi klasifikasi.
  * Status pengajuan selalu PENDING.
+ * - Tugas: Memvalidasi dan menyimpan pengajuan izin baru milik praktikan ke koleksi `leaveRequests` di Firestore.
+ * - Mengurus: Validasi peran/alasan/duplikasi izin aktif, penyimpanan hasil klasifikasi AI, lampiran, dan status awal `PENDING`.
+ * - Berkaitan dengan: `firebaseConfig` (`db`), `aiService.classifyLeaveReason`, `getErrorDetails`, dan layar pengajuan izin praktikan.
  */
 export const createLeaveRequest = async (
   student: UserProfile,
@@ -269,6 +290,9 @@ export const createLeaveRequest = async (
 /**
  * Keputusan izin oleh asisten.
  * Hanya pengajuan PENDING yang dapat diperiksa.
+ * - Tugas: Memproses persetujuan (`APPROVED`) atau penolakan (`REJECTED`) pengajuan izin oleh asisten secara atomik.
+ * - Mengurus: Validasi peran asisten, transaksi Firestore pada dokumen `leaveRequests/{leaveId}`, status, dan catatan review.
+ * - Berkaitan dengan: `firebaseConfig` (`db`), `LeaveServiceError`, `getErrorDetails`, dan layar tinjauan izin asisten.
  */
 export const reviewLeaveRequest = async (
   leaveId: string,

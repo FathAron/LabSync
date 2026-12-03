@@ -31,6 +31,11 @@ interface NotificationPermissionBannerProps {
   onStatusChange?: (status: NotificationStatusType) => void;
 }
 
+/**
+ * Tugas: Memeriksa apakah aplikasi sedang dijalankan di dalam lingkungan Expo Go.
+ * Mengurus: Pengecekan nilai `Constants.appOwnership` dan `Constants.executionEnvironment`.
+ * Berkaitan dengan: `expo-constants` dan penentuan status `expo_go_limited` pada `NotificationPermissionBanner`.
+ */
 export const isRunningInExpoGo = (): boolean => {
   return (
     Constants.appOwnership === 'expo' ||
@@ -38,6 +43,11 @@ export const isRunningInExpoGo = (): boolean => {
   );
 };
 
+/**
+ * Tugas: Menampilkan banner informasi atau ajakan mengaktifkan izin notifikasi sesuai kondisi platform dan status izin OS.
+ * Mengurus: State `status`, `dismissed`, `loading`, serta listener `AppState` untuk sinkronisasi izin otomatis.
+ * Berkaitan dengan: `permissionService`, `expo-constants`, `AppState`, dan komponen `Header`.
+ */
 export const NotificationPermissionBanner = ({
   onStatusChange,
 }: NotificationPermissionBannerProps) => {
@@ -49,6 +59,11 @@ export const NotificationPermissionBanner = ({
   useEffect(() => {
     let isMounted = true;
 
+    /**
+     * Tugas: Memeriksa status izin notifikasi perangkat saat ini dan memetakan hasilnya ke `NotificationStatusType`.
+     * Mengurus: Pemanggilan `checkNotificationPermission`, pembaruan state `status`, serta callback `onStatusChange`.
+     * Berkaitan dengan: `permissionService`, `isRunningInExpoGo`, dan listener `AppState`.
+     */
     const check = async () => {
       if (Platform.OS === 'web') {
         if (isMounted) setStatus('unsupported');
@@ -102,6 +117,11 @@ export const NotificationPermissionBanner = ({
     };
   }, [onStatusChange]);
 
+  /**
+   * Tugas: Meminta izin notifikasi ke sistem operasi atau membuka pengaturan perangkat jika izin ditolak permanen.
+   * Mengurus: State `loading`, `status`, pemanggilan `requestNotificationPermission` atau `openDeviceSettings`, dan `onStatusChange`.
+   * Berkaitan dengan: `permissionService` dan tombol aksi utama pada `NotificationPermissionBanner`.
+   */
   const handleActivate = async () => {
     if (loading) return;
     setLoading(true);

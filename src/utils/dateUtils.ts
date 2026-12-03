@@ -69,6 +69,9 @@ export interface JakartaDateParts {
  * - ISO string ("2026-11-20T14:30:00.000Z")
  * - Date-only string ("2026-11-20" atau "2026/11/20") — di-parse aman tanpa pergeseran UTC
  * - Timestamp milidetik (number)
+ * - Tugas: Mengonversi berbagai format tanggal/waktu menjadi struktur `JakartaDateParts` berbasis WIB (UTC+7).
+ * - Mengurus: Data tanggal dari Firestore, Date JS, maupun string ISO/tanggal tanpa bug pergeseran zona waktu.
+ * - Berkaitan dengan: `DAYS_ID`, `MONTHS_ID`, `MONTHS_SHORT_ID`, serta seluruh fungsi formatter/validator di `dateUtils`.
  */
 export const parseJakartaDate = (input: unknown): JakartaDateParts | null => {
   if (input === null || input === undefined || input === '') {
@@ -165,6 +168,9 @@ export const parseJakartaDate = (input: unknown): JakartaDateParts | null => {
 /**
  * Menghitung nama hari bahasa Indonesia dari tanggal kanonikal.
  * Contoh input: "2026-11-20" -> "Jumat"
+ * - Tugas: Menurunkan nama hari dalam bahasa Indonesia dari input tanggal apa pun yang didukung.
+ * - Mengurus: Data tanggal dan pemetaan ke `DAYS_ID`.
+ * - Berkaitan dengan: `parseJakartaDate` dan fitur jadwal sesi/pengajuan izin.
  */
 export const deriveWeekdayName = (
   dateInput: unknown
@@ -177,6 +183,9 @@ export const deriveWeekdayName = (
  * Format jadwal sesi kanonikal: "Hari, DD Bulan YYYY"
  * Contoh: "Senin, 15 November 2026"
  * Dijamin nama hari dan tanggal selalu sinkron.
+ * - Tugas: Memformat input tanggal menjadi teks lengkap berbahasa Indonesia dengan nama hari.
+ * - Mengurus: Data tanggal sesi untuk ditampilkan pada UI kartu/detail jadwal.
+ * - Berkaitan dengan: `parseJakartaDate` dan komponen UI jadwal praktikum.
  */
 export const formatSessionDate = (
   dateInput: unknown,
@@ -190,6 +199,9 @@ export const formatSessionDate = (
 /**
  * Format tanggal ringkas: "DD Mon YYYY"
  * Contoh: "15 Nov 2026"
+ * - Tugas: Memformat input tanggal menjadi bentuk ringkas menggunakan singkatan bulan Indonesia.
+ * - Mengurus: Data tanggal untuk tampilan UI yang ringkas (misalnya tabel, badge, atau riwayat).
+ * - Berkaitan dengan: `parseJakartaDate` dan `MONTHS_SHORT_ID`.
  */
 export const formatShortDate = (
   dateInput: unknown,
@@ -203,6 +215,9 @@ export const formatShortDate = (
 /**
  * Format waktu WIB dari timestamp: "HH.mm WIB"
  * Contoh: "08.00 WIB"
+ * - Tugas: Menormalkan string jam atau timestamp menjadi format tampilan `HH.mm WIB`.
+ * - Mengurus: Data waktu (string jam atau objek tanggal/timestamp) untuk tampilan UI.
+ * - Berkaitan dengan: `parseJakartaDate` dan komponen tampilan presensi/sesi.
  */
 export const formatTimeWIB = (
   timeInput: unknown,
@@ -222,6 +237,9 @@ export const formatTimeWIB = (
 
 /**
  * Format rentang waktu: "08.00 - 10.00 WIB"
+ * - Tugas: Menggabungkan waktu mulai dan waktu selesai menjadi rentang waktu berakhiran `WIB`.
+ * - Mengurus: Data string `startTime` dan `endTime` sesi praktikum untuk tampilan UI.
+ * - Berkaitan dengan: Komponen UI jadwal sesi dan riwayat praktikum.
  */
 export const formatTimeRangeWIB = (
   startTime?: string | null,
@@ -241,6 +259,9 @@ export const formatTimeRangeWIB = (
 
 /**
  * Format lengkap tanggal dan waktu: "Senin, 15 November 2026, 08.00 WIB"
+ * - Tugas: Memformat timestamp/tanggal menjadi string lengkap berisi hari, tanggal, dan jam WIB.
+ * - Mengurus: Data tanggal-waktu untuk detail aktivitas, log, atau pengajuan izin.
+ * - Berkaitan dengan: `parseJakartaDate` dan komponen detail UI.
  */
 export const formatFullDateTime = (
   input: unknown,
@@ -255,6 +276,9 @@ export const formatFullDateTime = (
 
 /**
  * Mengambil tanggal hari ini dalam format YYYY-MM-DD berbasis zona waktu WIB (Asia/Jakarta).
+ * - Tugas: Menghasilkan string tanggal hari ini (`YYYY-MM-DD`) sesuai waktu Jakarta.
+ * - Mengurus: Waktu sistem saat ini yang dikonversi ke zona waktu WIB.
+ * - Berkaitan dengan: `parseJakartaDate` dan `validateSessionScheduleRealtime`.
  */
 export const getJakartaTodayString = (): string => {
   const parts = parseJakartaDate(new Date());
@@ -270,6 +294,9 @@ export const getJakartaTodayString = (): string => {
 
 /**
  * Mengambil waktu saat ini dalam format HH:mm berbasis zona waktu WIB (Asia/Jakarta).
+ * - Tugas: Menghasilkan string jam saat ini (`HH:mm`) sesuai waktu Jakarta.
+ * - Mengurus: Waktu sistem saat ini yang dikonversi ke zona waktu WIB.
+ * - Berkaitan dengan: `parseJakartaDate` dan `validateSessionScheduleRealtime`.
  */
 export const getJakartaCurrentTimeString = (): string => {
   const parts = parseJakartaDate(new Date());
@@ -290,6 +317,9 @@ export interface SessionScheduleValidation {
  * 1. Tanggal tidak boleh lebih lampau dari hari ini (WIB).
  * 2. Jika tanggal adalah hari ini, jam selesai (endTime) tidak boleh sudah lewat.
  * 3. Jika tanggal adalah hari ini, jam mulai (startTime) tidak boleh sudah lewat dari waktu sekarang.
+ * - Tugas: Memvalidasi kelayakan tanggal dan jam sesi terhadap waktu WIB saat ini dan mengembalikan status `SessionScheduleValidation`.
+ * - Mengurus: Data input jadwal (`date`, `startTime`, `endTime`) serta pesan error validasi untuk UI/form.
+ * - Berkaitan dengan: `getJakartaTodayString`, `getJakartaCurrentTimeString`, `parseJakartaDate`, serta fitur pembuatan/edit sesi.
  */
 export const validateSessionScheduleRealtime = (
   date: string,

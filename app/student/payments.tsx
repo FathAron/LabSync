@@ -24,9 +24,21 @@ import {
 } from '../../src/styles/theme';
 import type { FineInvoice } from '../../src/types/models';
 
+/**
+ * Memformat nominal angka menjadi string mata uang Rupiah (IDR).
+ * - Tugas: Membulatkan nominal non-negatif dan memformatnya dengan pemisah ribuan lokal Indonesia.
+ * - Mengurus: Format tampilan angka nominal tagihan dan total pembayaran pada UI.
+ * - Berkaitan dengan: Komponen PaymentsScreen untuk kartu ringkasan tagihan lunas dan belum lunas.
+ */
 const formatIDR = (amount: number): string =>
   `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
 
+/**
+ * Layar pembayaran denda praktikum dan riwayat transaksi Midtrans untuk praktikan.
+ * - Tugas: Menampilkan ringkasan tagihan aktif/lunas, filter tab, daftar tagihan/transaksi, dan modal checkout.
+ * - Mengurus: State activeFilter, checkoutInvoice, syncingOrderId, serta kalkulasi summary tagihan.
+ * - Berkaitan dengan: useApp, useFines, PaymentHistoryList, MidtransCheckoutModal, dan StudentEmptyState.
+ */
 const PaymentsScreen = () => {
   const { currentStudent, showToast } = useApp();
 
@@ -67,10 +79,22 @@ const PaymentsScreen = () => {
     };
   }, [invoices]);
 
+  /**
+   * Membuka modal checkout Midtrans untuk membayar tagihan denda yang dipilih.
+   * - Tugas: Menetapkan invoice target ke state checkoutInvoice agar modal pembayaran tampil.
+   * - Mengurus: State checkoutInvoice pada layar pembayaran.
+   * - Berkaitan dengan: PaymentHistoryList dan MidtransCheckoutModal.
+   */
   const handlePayInvoice = (invoice: FineInvoice) => {
     setCheckoutInvoice(invoice);
   };
 
+  /**
+   * Menyinkronkan status transaksi pembayaran Midtrans terbaru dari server.
+   * - Tugas: Memanggil syncTransactionStatus untuk orderId tertentu dan menampilkan hasilnya via toast.
+   * - Mengurus: State syncingOrderId dan notifikasi toast status sinkronisasi.
+   * - Berkaitan dengan: useFines (syncTransactionStatus), useApp (showToast), dan PaymentHistoryList.
+   */
   const handleSyncTransaction = async (orderId: string) => {
     if (syncingOrderId) return;
     setSyncingOrderId(orderId);

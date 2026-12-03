@@ -24,6 +24,12 @@ import {
 import { useStudentModule } from '../../src/features/student/useStudentModule';
 import { formatDisplayClass } from '../../src/utils/classUtils';
 
+/**
+ * Layar riwayat kehadiran praktikum untuk mahasiswa/praktikan.
+ * - Tugas: Menampilkan ringkasan statistik kehadiran, filter status, pencarian teks, dan daftar riwayat presensi.
+ * - Mengurus: State searchQuery, statusFilter, serta kalkulasi data counts dan filteredHistory dari historyItems.
+ * - Berkaitan dengan: useStudentModule, HistoryItem, StudentEmptyState, dan formatDisplayClass.
+ */
 const HistoryScreen = () => {
   const { student, historyItems, dataLoading } = useStudentModule();
   const [searchQuery, setSearchQuery] = useState('');

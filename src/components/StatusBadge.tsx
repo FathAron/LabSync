@@ -84,6 +84,11 @@ const STATUS_MAP: Record<
   },
 };
 
+/**
+ * Tugas: Menampilkan badge status berbentuk pil dengan warna latar, warna teks, dan titik indikator opsional.
+ * Mengurus: Pemetaan properti `status` ke metadata `STATUS_MAP` serta penyesuaian tampilan ukuran `sm` atau `md` dan override style.
+ * Berkaitan dengan: Berbagai screen dan kartu yang menampilkan status sesi, presensi, perizinan, atau denda.
+ */
 const StatusBadge: React.FC<StatusBadgeProps> = ({
   status,
   label,

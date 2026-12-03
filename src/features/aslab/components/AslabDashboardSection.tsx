@@ -64,6 +64,12 @@ const INVOICE_STATUS_META: Record<
   WAIVED: { label: 'Dibebaskan', bg: colors.neutralSoft, fg: colors.neutralDark },
 };
 
+/**
+ * Komponen utama bagian Dashboard Aslab untuk memantau keberlangsungan praktikum secara realtime.
+ * - Tugas: Menampilkan ringkasan metrik lab, keuangan denda, jadwal sesi aktif/mendatang, status lab, serta riwayat sesi.
+ * - Mengurus: State filter periode (`period`) dan kalkulasi data teragregasi via `buildAslabDashboardData`.
+ * - Berkaitan dengan: `dashboardUtils`, `StatusBadge`, `EmptyState`, dan screen dashboard Aslab.
+ */
 export const AslabDashboardSection: React.FC<AslabDashboardSectionProps> = ({
   laboratories,
   sessions,

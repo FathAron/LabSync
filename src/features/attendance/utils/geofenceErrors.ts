@@ -19,6 +19,12 @@ export interface GeofenceUiIssue {
   canOpenSettings?: boolean;
 }
 
+/**
+ * Mengonversi kegagalan pengambilan lokasi GPS lokal menjadi objek isu UI geofencing.
+ * - Tugas: Memetakan kode error dari `locationService` menjadi `GeofenceUiIssue` yang siap ditampilkan ke pengguna.
+ * - Mengurus: Penentuan `kind`, pesan error ramah pengguna, akurasi, dan flag `canOpenSettings`.
+ * - Berkaitan dengan: `VerifiedLocationResult` di `locationService` dan komponen `GeofenceStatusCard`.
+ */
 export const issueFromLocationFailure = (
   locRes: Extract<VerifiedLocationResult, { ok: false }>
 ): GeofenceUiIssue => {
@@ -57,6 +63,12 @@ export const issueFromLocationFailure = (
   }
 };
 
+/**
+ * Mengekstrak isu geofencing dari respons error API presensi backend.
+ * - Tugas: Memeriksa kode error pada `ApiResponse` (seperti `OUTSIDE_GEOFENCE`, `LOW_GPS_ACCURACY`, `MOCK_LOCATION_DETECTED`) dan membentuk `GeofenceUiIssue`.
+ * - Mengurus: Parsing payload `geofence`, jarak, radius, dan akurasi dari respons API atau mengembalikan `null` jika bukan error geofence.
+ * - Berkaitan dengan: `attendanceQrService`, `GeofenceStatusCard`, dan layar submit presensi mahasiswa.
+ */
 export const issueFromAttendanceApiError = (
   res: ApiResponse<unknown>
 ): GeofenceUiIssue | null => {

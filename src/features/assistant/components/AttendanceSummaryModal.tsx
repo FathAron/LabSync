@@ -32,6 +32,12 @@ interface AttendanceSummaryModalProps {
   onClose: () => void;
 }
 
+/**
+ * Modal untuk menampilkan rekapitulasi kehadiran mahasiswa pada suatu sesi praktikum.
+ * - Tugas: Menampilkan metrik jumlah hadir, persentase kehadiran, daftar hadir urut waktu, serta daftar izin disetujui (excused).
+ * - Mengurus: Props `session`, `records`, `approvedLeaves`, dan tampilan responsif modal/bottom sheet.
+ * - Berkaitan dengan: `studentUtils` (`formatTimeWIB`), `classUtils`, dan screen manajemen sesi asisten/aslab.
+ */
 const AttendanceSummaryModal = ({
   visible,
   session,

@@ -33,6 +33,12 @@ export const CSV_HEADERS: Record<ImportKind, string[]> = {
   asprak: ['nim', 'email', 'uid'],
 };
 
+/**
+ * Menormalkan nama header kolom CSV ke kunci field standar yang dikenali sistem.
+ * - Tugas: Menghapus BOM, spasi, pemisah, lalu memetakan alias bahasa Indonesia/Inggris ke field kanonik.
+ * - Mengurus: String header CSV mentah dari file unggahan pengguna.
+ * - Berkaitan dengan: `BulkInsertModal` dan `CSV_HEADERS`.
+ */
 export const normalizeCsvHeader = (header: string): string => {
   const value = header
     .replace(/^\uFEFF/, '')
@@ -88,8 +94,10 @@ export const normalizeCsvHeader = (header: string): string => {
 };
 
 /**
- * Parser CSV yang menangani koma di dalam tanda kutip,
- * escaped quote, CRLF, dan baris baru di dalam field.
+ * Mem-parsing teks CSV mentah menjadi matriks baris dan kolom.
+ * - Tugas: Menangani koma di dalam tanda kutip, escaped quote, CRLF, dan baris baru di dalam field.
+ * - Mengurus: String konten CSV dan array dua dimensi hasil parsing record.
+ * - Berkaitan dengan: `BulkInsertModal` pada proses unggah dan pratinjau data CSV.
  */
 export const parseCsvRecords = (input: string): string[][] => {
   const records: string[][] = [];
@@ -146,13 +154,21 @@ export const parseCsvRecords = (input: string): string[][] => {
   return records;
 };
 
+/**
+ * Membuat string baris header template CSV sesuai jenis impor.
+ * - Tugas: Menggabungkan daftar header pada `CSV_HEADERS` menjadi format CSV dipisah koma.
+ * - Mengurus: Struktur kolom template untuk mode `laboratory`, `student`, atau `asprak`.
+ * - Berkaitan dengan: `BulkInsertModal` saat mengunduh atau membagikan template CSV.
+ */
 export const createCsvTemplate = (kind: ImportKind): string => {
   return CSV_HEADERS[kind].join(',');
 };
 
 /**
- * Memvalidasi satu baris hasil impor CSV serta mengecek duplikasi terhadap
- * database maupun baris lain di dalam batch impor yang sama.
+ * Memvalidasi satu baris hasil impor CSV sebelum diterima dan disimpan.
+ * - Tugas: Mengecek kelengkapan field, rentang angka koordinat/radius/denda, kecocokan akun, serta duplikasi terhadap database dan batch.
+ * - Mengurus: Data `ReviewRow`, daftar `Laboratory`, pool `UserProfile`, dan menghasilkan `ValidationResult`.
+ * - Berkaitan dengan: `BulkInsertModal` dan model `Laboratory` / `UserProfile`.
  */
 export const validateBulkImportRow = (params: {
   row: ReviewRow;

@@ -16,6 +16,12 @@ interface SkeletonBlockProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Komponen placeholder animasi (skeleton loader) untuk menandai area konten yang sedang dimuat.
+ * - **Tugas**: Merender blok `Animated.View` yang berkedip halus secara berulang kecuali jika pengguna mengaktifkan preferensi reduce motion.
+ * - **Mengurus**: Nilai animasi `opacity`, pengecekan aksesibilitas `AccessibilityInfo.isReduceMotionEnabled()`, serta pembersihan loop animasi saat unmount.
+ * - **Berkaitan dengan**: Token tema pada `../../styles/theme` (`colors`, `radius`), `react-native` (`Animated`, `AccessibilityInfo`), dan screen yang memuat data asinkron.
+ */
 export const SkeletonBlock: React.FC<SkeletonBlockProps> = ({
   width = '100%',
   height = 16,

@@ -31,18 +31,33 @@ const DEFAULT_TIMEOUT_MS = 6_500;
 const HEALTH_TIMEOUT_MS = 3_500;
 const RETRY_DELAY_MS = 450;
 
+/**
+ * - Tugas: Menentukan URL dasar utama untuk API presensi QR dari environment variable.
+ * - Mengurus: Resolusi URL backend dari `EXPO_PUBLIC_ATTENDANCE_API_URL` atau fallback `EXPO_PUBLIC_PAYMENT_API_URL`.
+ * - Berkaitan dengan: `resolveBackendBaseUrl` di `utils/backendUrl` dan seluruh endpoint presensi QR.
+ */
 export const resolveAttendanceApiBaseUrl = (): string =>
   resolveBackendBaseUrl(
     process.env.EXPO_PUBLIC_ATTENDANCE_API_URL,
     process.env.EXPO_PUBLIC_PAYMENT_API_URL
   );
 
+/**
+ * - Tugas: Menghasilkan daftar kandidat URL dasar backend presensi QR untuk mekanisme fallback koneksi.
+ * - Mengurus: Daftar URL kandidat dari `EXPO_PUBLIC_ATTENDANCE_API_URL` dan `EXPO_PUBLIC_PAYMENT_API_URL`.
+ * - Berkaitan dengan: `resolveBackendBaseUrlCandidates`, `checkAttendanceServerHealth`, dan `callAttendanceApi`.
+ */
 export const resolveAttendanceApiBaseUrlCandidates = (): string[] =>
   resolveBackendBaseUrlCandidates(
     process.env.EXPO_PUBLIC_ATTENDANCE_API_URL,
     process.env.EXPO_PUBLIC_PAYMENT_API_URL
   );
 
+/**
+ * - Tugas: Memetakan status HTTP dan kode error backend menjadi `ApiErrorCode` standar aplikasi.
+ * - Mengurus: Normalisasi kode error (401, 403, 404, 409, 4xx, dll.) agar konsisten di UI.
+ * - Berkaitan dengan: `callAttendanceApi` dan tipe `ApiErrorCode` di `types/models`.
+ */
 const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode => {
   const upper = String(backendCode || '').toUpperCase();
   if (status === 401 || upper === 'UNAUTHENTICATED' || upper === 'INVALID_AUTH_TOKEN') {
@@ -71,9 +86,19 @@ const mapHttpErrorCode = (status: number, backendCode?: string): ApiErrorCode =>
   return 'INTERNAL_ERROR';
 };
 
+/**
+ * - Tugas: Menunda eksekusi secara asinkron selama durasi milidetik tertentu.
+ * - Mengurus: Timer `setTimeout` untuk jeda antar percobaan ulang (retry) jaringan.
+ * - Berkaitan dengan: `callAttendanceApi`.
+ */
 const delayMs = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * - Tugas: Menjalankan satu permintaan `fetch` dengan batas waktu (timeout) menggunakan `AbortController`.
+ * - Mengurus: Siklus hidup request HTTP, pembatalan timeout, dan penangkapan error jaringan.
+ * - Berkaitan dengan: `checkAttendanceServerHealth` dan `callAttendanceApi`.
+ */
 async function fetchOnceWithTimeout(
   url: string,
   init: RequestInit,
@@ -95,6 +120,11 @@ async function fetchOnceWithTimeout(
   }
 }
 
+/**
+ * - Tugas: Memeriksa kesehatan dan keterjangkauan server presensi QR melalui endpoint `/api/attendance/health`.
+ * - Mengurus: Pengujian tiap kandidat URL backend dan pelaporan status server (`UP`) atau error jaringan.
+ * - Berkaitan dengan: `resolveAttendanceApiBaseUrlCandidates`, `fetchOnceWithTimeout`, dan layar/fitur presensi QR.
+ */
 export async function checkAttendanceServerHealth(): Promise<
   ApiResponse<{ status: string; baseUrl: string; timestamp: string }>
 > {
@@ -149,6 +179,11 @@ export async function checkAttendanceServerHealth(): Promise<
   };
 }
 
+/**
+ * - Tugas: Mengirim permintaan API presensi terautentikasi ke backend dengan retry dan fallback kandidat URL.
+ * - Mengurus: Pengambilan ID token Firebase Auth, header otorisasi, retry jaringan, dan parsing respons `ApiResponse<T>`.
+ * - Berkaitan dengan: `firebaseConfig` (`auth`), `resolveAttendanceApiBaseUrlCandidates`, `fetchOnceWithTimeout`, dan `mapHttpErrorCode`.
+ */
 async function callAttendanceApi<T>(
   path: string,
   options: { method?: 'GET' | 'POST'; body?: Record<string, unknown> } = {}
@@ -271,6 +306,11 @@ async function callAttendanceApi<T>(
   };
 }
 
+/**
+ * - Tugas: Mengambil status challenge presensi aktif untuk suatu sesi praktikum.
+ * - Mengurus: Request GET ke `/api/attendance/challenge/:sessionId` dan data `AttendanceChallengeStatusPayload`.
+ * - Berkaitan dengan: `callAttendanceApi` dan fitur manajemen presensi asisten/praktikan.
+ */
 export const fetchSessionAttendanceStatus = async (
   sessionId: string
 ): Promise<ApiResponse<AttendanceChallengeStatusPayload>> => {
@@ -282,6 +322,11 @@ export const fetchSessionAttendanceStatus = async (
   );
 };
 
+/**
+ * - Tugas: Meminta atau memperbarui challenge presensi (QR token dan/atau kode manual) untuk sesi tertentu.
+ * - Mengurus: Request POST ke `/api/attendance/challenge` dengan opsi mulai sesi, refresh QR, dan regenerasi kode.
+ * - Berkaitan dengan: `callAttendanceApi`, tipe `AttendanceChallengePayload`, dan layar QR asisten.
+ */
 export const requestSessionAttendanceChallenge = async (params: {
   sessionId: string;
   startSession?: boolean;
@@ -301,6 +346,11 @@ export const requestSessionAttendanceChallenge = async (params: {
   });
 };
 
+/**
+ * - Tugas: Menutup jendela presensi aktif (tanpa menutup keseluruhan sesi) pada backend.
+ * - Mengurus: Request POST ke `/api/attendance/challenge/close` berdasarkan `sessionId`.
+ * - Berkaitan dengan: `callAttendanceApi` dan kontrol presensi pada fitur sesi asisten.
+ */
 export const closeSessionAttendanceWindow = async (
   sessionId: string
 ): Promise<ApiResponse<{ sessionId: string; attendanceOpen: false }>> => {
@@ -310,6 +360,11 @@ export const closeSessionAttendanceWindow = async (
   });
 };
 
+/**
+ * - Tugas: Menutup sesi presensi secara permanen beserta challenge presensinya.
+ * - Mengurus: Request POST ke `/api/attendance/session/close` dan status penutupan sesi (`CLOSED`).
+ * - Berkaitan dengan: `callAttendanceApi` dan manajemen siklus hidup sesi praktikum.
+ */
 export const closeSessionAttendanceChallenge = async (
   sessionId: string
 ): Promise<ApiResponse<{ sessionId: string; status: 'CLOSED'; closedAt: string }>> => {
@@ -319,6 +374,11 @@ export const closeSessionAttendanceChallenge = async (
   });
 };
 
+/**
+ * - Tugas: Memverifikasi kelayakan presensi praktikan (QR atau kode manual + lokasi geofence) sebelum submit final.
+ * - Mengurus: Request POST ke `/api/attendance/verify` dengan metode verifikasi, token/kode, dan koordinat lokasi.
+ * - Berkaitan dengan: `callAttendanceApi`, tipe `AttendanceVerifyResult`, dan alur scan/input presensi praktikan.
+ */
 export const verifyStudentAttendanceChallenge = async (params: {
   method: AttendanceVerificationMethod;
   qrData?: string;
@@ -340,6 +400,11 @@ export const verifyStudentAttendanceChallenge = async (params: {
   });
 };
 
+/**
+ * - Tugas: Mengirim dan mencatat presensi final praktikan ke server beserta lokasi dan catatan opsional.
+ * - Mengurus: Request POST ke `/api/attendance/submit` dan respons `AttendanceSubmitResult`.
+ * - Berkaitan dengan: `callAttendanceApi`, `verifyStudentAttendanceChallenge`, dan layar presensi praktikan.
+ */
 export const submitStudentAttendanceChallenge = async (params: {
   method: AttendanceVerificationMethod;
   qrData?: string;

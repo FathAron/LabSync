@@ -80,9 +80,21 @@ export interface AppContextValue {
 }
 const AppContext = createContext<AppContextValue | null>(null);
 const TOAST_DURATION_MS = 4000;
+/**
+ * Mengambil waktu saat ini dalam format string WIB.
+ * - Tugas: Memformat timestamp `Date` saat ini ke string jam WIB dengan nilai fallback `'00:00 WIB'`.
+ * - Mengurus: Pemformatan waktu lokal sesi praktikum.
+ * - Berkaitan dengan: Utilitas `formatTimeWIB` dan pengelolaan status sesi pada `AppProvider`.
+ */
 const getCurrentWIBString = (): string => {
   return formatTimeWIB(new Date()) ?? '00:00 WIB';
 };
+/**
+ * Komponen penyedia konteks global aplikasi (`AppContext`).
+ * - Tugas: Menyediakan state autentikasi, error sinkronisasi, notifikasi toast, serta data dan aksi sesi/presensi mock ke seluruh komponen anak.
+ * - Mengurus: State `currentUser`, `authLoading`, `syncError`, `feedbackToast`, `sessions`, `attendanceList`, serta langganan auth dan push token.
+ * - Berkaitan dengan: `authService`, `notificationService`, `studentUtils`, `classUtils`, `contextualError`, dan hook `useApp`.
+ */
 export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -92,6 +104,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [attendanceList, setAttendanceList] = useState<MockAttendanceRecord[]>(INITIAL_ATTENDANCE);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushWarningRef = useRef<string | null>(null);
+  /**
+   * Menyembunyikan toast notifikasi yang sedang aktif.
+   * - Tugas: Membatalkan timer auto-hide jika masih berjalan lalu mengosongkan state `feedbackToast`.
+   * - Mengurus: Timer `toastTimerRef` dan state UI `feedbackToast`.
+   * - Berkaitan dengan: `showToast` dan komponen penampil toast global.
+   */
   const hideToast = useCallback(() => {
     if (toastTimerRef.current) {
       clearTimeout(toastTimerRef.current);
@@ -99,6 +117,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     }
     setFeedbackToast(null);
   }, []);
+  /**
+   * Menampilkan pesan toast sementara di UI aplikasi.
+   * - Tugas: Mengatur state `feedbackToast` dengan pesan, tipe tone, dan opsi tautan riwayat, lalu menjadwalkan penutupan otomatis.
+   * - Mengurus: State `feedbackToast` dan timer `toastTimerRef`.
+   * - Berkaitan dengan: `notify`, `reportError`, `hideToast`, dan berbagai hook/screen yang memicu umpan balik pengguna.
+   */
   const showToast = useCallback(
     (message: string, type: ToastTone = 'success', withHistoryLink = false) => {
       if (toastTimerRef.current) {
@@ -117,6 +141,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     []
   );
+  /**
+   * Menampilkan notifikasi umpan balik terstruktur menggunakan toast.
+   * - Tugas: Meneruskan objek feedback ke `showToast` dengan default `withHistoryLink` bernilai `true` untuk tipe `'success'`.
+   * - Mengurus: Pemanggilan notifikasi UI melalui `feedbackToast`.
+   * - Berkaitan dengan: `showToast` dan fitur umpan balik modul praktikan.
+   */
   const notify = useCallback(
     (feedback: { type: FeedbackType; message: string; withHistoryLink?: boolean }) => {
       showToast(
@@ -127,6 +157,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [showToast]
   );
+  /**
+   * Melaporkan dan memformat error dari berbagai sumber layanan secara kontekstual.
+   * - Tugas: Memformat pesan error lewat `formatContextualError`, mencatat detail teknis ke console, lalu menampilkannya via banner `syncError` atau toast.
+   * - Mengurus: State `syncError` (untuk `'firestore'`) dan notifikasi toast (untuk `'auth'` dan `'ai'`).
+   * - Berkaitan dengan: `contextualError`, `showToast`, `usePracticum`, `useLeave`, dan `useLaboratories`.
+   */
   const reportError = useCallback(
     (
       source: 'auth' | 'firestore' | 'ai',
@@ -176,6 +212,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
 
     let cancelled = false;
 
+    /**
+     * Menyinkronkan push notification token perangkat untuk pengguna yang sedang login.
+     * - Tugas: Memanggil registrasi token push dan menampilkan toast peringatan satu kali jika registrasi gagal.
+     * - Mengurus: Push token perangkat melalui API layanan notifikasi dan ref `lastPushWarningRef`.
+     * - Berkaitan dengan: `notificationService` (`registerPushTokenForCurrentUser`), `AppState`, dan `showToast`.
+     */
     const synchronizePushToken = async (requestPermission: boolean) => {
       try {
         const result = await registerPushTokenForCurrentUser({
@@ -218,6 +260,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       appStateSubscription.remove();
     };
   }, [currentUser?.uid, showToast]);
+  /**
+   * Melakukan proses login pengguna dengan email dan kata sandi.
+   * - Tugas: Memanggil `loginUser`, memperbarui `currentUser` serta membersihkan `syncError` saat berhasil, atau melaporkan error saat gagal.
+   * - Mengurus: State `currentUser`, `syncError`, dan notifikasi hasil autentikasi.
+   * - Berkaitan dengan: `authService` (`loginUser`), `showToast`, dan `reportError`.
+   */
   const login = useCallback(
     async (email: string, password: string): Promise<ApiResponse<UserProfile>> => {
       const res = await loginUser(email, password);
@@ -232,6 +280,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [reportError, showToast]
   );
+  /**
+   * Mendaftarkan akun pengguna baru.
+   * - Tugas: Memanggil `registerUser`, menyimpan profil pengguna baru ke `currentUser` jika berhasil, atau melaporkan error jika gagal.
+   * - Mengurus: State `currentUser`, `syncError`, dan notifikasi hasil registrasi.
+   * - Berkaitan dengan: `authService` (`registerUser`), `showToast`, dan `reportError`.
+   */
   const register = useCallback(
     async (payload: RegisterPayload): Promise<ApiResponse<UserProfile>> => {
       const res = await registerUser(payload);
@@ -247,6 +301,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     [reportError, showToast]
   );
   // Nonaktifkan token perangkat sebelum Firebase melakukan logout.
+  /**
+   * Melakukan proses logout pengguna dan menonaktifkan push token perangkat.
+   * - Tugas: Mematikan token push saat ini sebelum memanggil `logoutUser`, lalu mereset state pengguna dan error sinkronisasi.
+   * - Mengurus: Push token perangkat, state `currentUser`, dan `syncError`.
+   * - Berkaitan dengan: `notificationService` (`disablePushTokenForCurrentUser`), `authService` (`logoutUser`), `showToast`, dan `reportError`.
+   */
   const logout = useCallback(async (): Promise<ApiResponse<void>> => {
     try {
       const tokenResult = await disablePushTokenForCurrentUser();
@@ -266,6 +326,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     }
     return res;
   }, [reportError, showToast]);
+  /**
+   * Membuka sesi praktikum lokal/mock agar siap menerima presensi.
+   * - Tugas: Memvalidasi status sesi target lalu mengubah statusnya menjadi `'ACTIVE'` beserta waktu `openedAt` dalam WIB.
+   * - Mengurus: State array `sessions` dan notifikasi toast status pembukaan sesi.
+   * - Berkaitan dengan: `sameId`, `getCurrentWIBString`, `showToast`, dan `AppContextValue`.
+   */
   const openSession = useCallback(
     (sessionId: Id): boolean => {
       const target = sessions.find((s) => sameId(s.id, sessionId));
@@ -290,6 +356,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [sessions, showToast]
   );
+  /**
+   * Menutup sesi praktikum lokal/mock yang sedang aktif.
+   * - Tugas: Memastikan sesi target berstatus `'ACTIVE'` lalu mengubah statusnya menjadi `'CLOSED'` beserta waktu `closedAt` dalam WIB.
+   * - Mengurus: State array `sessions` dan notifikasi toast penutupan sesi.
+   * - Berkaitan dengan: `sameId`, `getCurrentWIBString`, `showToast`, dan `AppContextValue`.
+   */
   const closeSession = useCallback(
     (sessionId: Id): boolean => {
       const target = sessions.find((s) => sameId(s.id, sessionId));
@@ -310,6 +382,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [sessions, showToast]
   );
+  /**
+   * Memeriksa apakah seorang praktikan sudah tercatat hadir pada sesi tertentu.
+   * - Tugas: Mengecek keberadaan entri pada `attendanceList` yang cocok dengan `sessionId` dan `studentId`.
+   * - Mengurus: Pembacaan state `attendanceList`.
+   * - Berkaitan dengan: `sameId`, `recordAttendance`, dan fitur validasi presensi.
+   */
   const hasStudentAttended = useCallback(
     (sessionId: Id, studentId: Id): boolean => {
       return attendanceList.some(
@@ -318,6 +396,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [attendanceList]
   );
+  /**
+   * Mencatat presensi praktikan ke dalam state lokal/mock untuk sesi tertentu.
+   * - Tugas: Memvalidasi identitas praktikan, kecocokan kelas, status sesi `'ACTIVE'`, serta duplikasi presensi sebelum menambahkan record baru.
+   * - Mengurus: State `attendanceList` dan pembuatan objek `MockAttendanceRecord`.
+   * - Berkaitan dengan: `readStudent`, `sameId`, `isClassMatching`, `formatTimeWIB`, dan `hasStudentAttended`.
+   */
   const recordAttendance = useCallback(
     (sessionId: Id, studentInput: unknown, notes = ''): RecordAttendanceResult => {
       const fallbackStudent = currentUser?.role === 'student' ? currentUser : null;
@@ -384,6 +468,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     },
     [currentUser, hasStudentAttended, sessions]
   );
+  /**
+   * Mengambil seluruh daftar presensi untuk satu sesi tertentu.
+   * - Tugas: Menyaring `attendanceList` berdasarkan kecocokan `sessionId`.
+   * - Mengurus: Pembacaan state `attendanceList`.
+   * - Berkaitan dengan: `sameId` dan tampilan rekap kehadiran pada komponen konsumen `AppContext`.
+   */
   const getAttendanceForSession = useCallback(
     (sessionId: Id): MockAttendanceRecord[] => {
       return attendanceList.filter((item) => sameId(item.sessionId, sessionId));
@@ -461,6 +551,12 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
+/**
+ * Custom hook untuk mengakses nilai `AppContext`.
+ * - Tugas: Mengambil konteks aplikasi aktif dan melempar error jika dipanggil di luar `AppProvider`.
+ * - Mengurus: Akses state dan aksi global dari `AppContext`.
+ * - Berkaitan dengan: `AppProvider`, seluruh hook (`usePracticum`, `useLeave`, `useFines`, `useLaboratories`), dan screen aplikasi.
+ */
 export const useApp = (): AppContextValue => {
   const context = useContext(AppContext);
   if (!context) {

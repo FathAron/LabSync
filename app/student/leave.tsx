@@ -29,6 +29,12 @@ import {
 } from '../../src/styles/theme';
 import { deriveWeekdayName } from '../../src/utils/dateUtils';
 
+/**
+ * Mengonversi nilai waktu atau teks bertipe unknown menjadi string terstandar.
+ * - Tugas: Menormalkan string, angka, Date, atau objek Firestore Timestamp (toDate) ke string.
+ * - Mengurus: Transformasi data waktu/teks mentah menjadi format string yang aman dipakai.
+ * - Berkaitan dengan: Fungsi mapper toLeaveSession di layar perizinan praktikan.
+ */
 const toText = (value: unknown): string => {
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(value);
@@ -47,6 +53,12 @@ const toText = (value: unknown): string => {
   return '';
 };
 
+/**
+ * Mengubah objek SessionInfo dari modul praktikan menjadi tipe Session untuk formulir izin.
+ * - Tugas: Memetakan properti sesi dan data mentah (raw) ke struktur LeaveSession yang lengkap.
+ * - Mengurus: Data sesi praktikum (jadwal, ruang, asisten, status, dan waktu).
+ * - Berkaitan dengan: deriveWeekdayName, SessionInfo, LeaveSession, dan LeaveRequestModal.
+ */
 const toLeaveSession = (session: SessionInfo): LeaveSession => {
   const raw =
     typeof session.raw === 'object' && session.raw !== null
@@ -83,6 +95,12 @@ const toLeaveSession = (session: SessionInfo): LeaveSession => {
   };
 };
 
+/**
+ * Layar pengajuan izin praktikum dan riwayat status perizinan untuk praktikan.
+ * - Tugas: Menampilkan informasi kebijakan izin, tombol buat pengajuan baru, filter status, dan daftar izin.
+ * - Mengurus: State modalVisible, statusFilter, daftar filteredRequests, serta availableSessions.
+ * - Berkaitan dengan: useApp, useStudentModule, useLeave, LeaveRequestModal, dan LeaveStatusCard.
+ */
 const LeaveScreen = () => {
   const { currentUser } = useApp();
   const { student, mySessions } = useStudentModule();

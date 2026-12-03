@@ -27,6 +27,12 @@ interface LeaveSnapshot {
   loaded: boolean;
 }
 
+/**
+ * Custom hook untuk mengelola pengajuan dan peninjauan izin praktikum.
+ * - Tugas: Menyediakan daftar pengajuan izin real-time, jumlah izin `PENDING`, status loading/submitting, serta aksi pengajuan dan persetujuan izin.
+ * - Mengurus: State `leaveSnapshot`, `submitting`, listener Firestore `subscribeLeaveRequests`, serta pelaporan error AI.
+ * - Berkaitan dengan: `AppContext` (`useApp`), `leaveService`, `aiService`, `AssistantView`, dan komponen fitur perizinan.
+ */
 export const useLeave = (): UseLeaveResult => {
   const {
     currentUser,
@@ -105,6 +111,12 @@ export const useLeave = (): UseLeaveResult => {
     (request) => request.status === 'PENDING'
   ).length;
 
+  /**
+   * Mengajukan permohonan izin tidak hadir praktikum oleh praktikan.
+   * - Tugas: Memvalidasi peran praktikan dan alasan izin, mengklasifikasikan alasan menggunakan AI, lalu menyimpan pengajuan ke Firestore.
+   * - Mengurus: State `submitting`, panggilan AI `classifyLeaveReason`, penyimpanan data izin, serta notifikasi toast.
+   * - Berkaitan dengan: `aiService` (`classifyLeaveReason`), `leaveService` (`createLeaveRequest`), dan `showToast`.
+   */
   // Pengajuan izin praktikan.
   const submitLeaveRequest = useCallback(
     async (
@@ -178,6 +190,12 @@ export const useLeave = (): UseLeaveResult => {
     [currentUser, showToast]
   );
 
+  /**
+   * Memproses keputusan persetujuan atau penolakan izin oleh asisten.
+   * - Tugas: Memvalidasi peran asisten lalu mengirim keputusan (`APPROVED` atau `REJECTED`) beserta catatan tinjauan ke `leaveService`.
+   * - Mengurus: State `submitting`, pembaruan status pengajuan izin di Firestore, dan notifikasi toast.
+   * - Berkaitan dengan: `leaveService` (`reviewLeaveRequest`), `showToast`, dan `AssistantLeaveSection`.
+   */
   // Pemeriksaan izin oleh asisten.
   const reviewLeaveRequest = useCallback(
     async (

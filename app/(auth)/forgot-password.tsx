@@ -15,6 +15,12 @@ import { AppButton, AppCard, AppInput, SuccessCheckmark } from '../../src/compon
 import { useApp } from '../../src/context/AppContext';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../src/styles/theme';
 
+/**
+ * Komponen layar untuk mengatur ulang kata sandi pengguna melalui email terdaftar.
+ * - Tugas: Menampilkan form permintaan tautan reset kata sandi serta status keberhasilan pengiriman email.
+ * - Mengurus: State `email`, `submitting`, `errorMsg`, `sentMessage`, serta navigasi kembali ke halaman login.
+ * - Berkaitan dengan: `useApp` (`resetPassword`), `expo-router` (`useRouter`), dan komponen UI (`AppButton`, `AppCard`, `AppInput`, `SuccessCheckmark`).
+ */
 export default function ForgotPasswordScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -25,6 +31,12 @@ export default function ForgotPasswordScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sentMessage, setSentMessage] = useState<string | null>(null);
 
+  /**
+   * Memvalidasi input email dan mengirimkan permintaan reset kata sandi ke server.
+   * - Tugas: Memastikan email tidak kosong, memanggil fungsi `resetPassword`, lalu menampilkan pesan sukses atau error.
+   * - Mengurus: State `errorMsg`, `submitting`, dan `sentMessage`.
+   * - Berkaitan dengan: `resetPassword` dari `AppContext`.
+   */
   const handleReset = async () => {
     setErrorMsg(null);
     if (!email.trim()) {

@@ -45,6 +45,11 @@ const EARTH_RADIUS_METERS = 6371000;
 const CLUSTER_EPSILON_DEG = 0.00005; // ~5.5 meters
 const CLUSTER_SPREAD_DEG = 0.00012; // ~13 meters radial visual separation
 
+/**
+ * Memvalidasi apakah pasangan koordinat lintang dan bujur berupa angka geografis yang sah dan bukan titik (0, 0).
+ * - **Mengurus**: Validasi nilai numerik `latitude` dan `longitude` sebelum dipakai peta atau kalkulasi jarak.
+ * - **Berkaitan dengan**: `hasValidLabCoordinates` dan `calculateDistanceMeters`.
+ */
 export const hasValidGeoCoordinates = (
   latitude: unknown,
   longitude: unknown
@@ -69,6 +74,11 @@ export const hasValidGeoCoordinates = (
   return true;
 };
 
+/**
+ * Memeriksa apakah objek laboratorium memiliki koordinat GPS yang valid.
+ * - **Mengurus**: Data properti `latitude` dan `longitude` pada entitas `Laboratory`.
+ * - **Berkaitan dengan**: `hasValidGeoCoordinates`, `formatLabCoordinates`, dan `LaboratoryMapsView`.
+ */
 export const hasValidLabCoordinates = (
   lab: Partial<Pick<Laboratory, 'latitude' | 'longitude'>> | null | undefined
 ): boolean => {
@@ -79,6 +89,11 @@ export const hasValidLabCoordinates = (
   return hasValidGeoCoordinates(lab.latitude, lab.longitude);
 };
 
+/**
+ * Memformat koordinat laboratorium menjadi teks 5 angka desimal atau pesan default jika belum diatur.
+ * - **Mengurus**: Tampilan string koordinat `Laboratory` untuk kebutuhan antarmuka detail.
+ * - **Berkaitan dengan**: `hasValidLabCoordinates` dan panel detail pada `LaboratoryMapsView`.
+ */
 export const formatLabCoordinates = (
   lab: Partial<Pick<Laboratory, 'latitude' | 'longitude'>> | null | undefined
 ): string => {
@@ -89,6 +104,11 @@ export const formatLabCoordinates = (
   return `${Number(lab.latitude).toFixed(5)}, ${Number(lab.longitude).toFixed(5)}`;
 };
 
+/**
+ * Menghitung jarak permukaan bumi antara dua titik koordinat menggunakan rumus Haversine dalam satuan meter.
+ * - **Mengurus**: Kalkulasi jarak numerik dari dua pasang koordinat geografis (`lat1`, `lng1`, `lat2`, `lng2`).
+ * - **Berkaitan dengan**: `hasValidGeoCoordinates` dan `buildLaboratoryListItems`.
+ */
 export const calculateDistanceMeters = (
   lat1: number,
   lng1: number,
@@ -113,6 +133,11 @@ export const calculateDistanceMeters = (
   return EARTH_RADIUS_METERS * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 };
 
+/**
+ * Membangun daftar item laboratorium lengkap dengan ringkasan aktivitas, jarak pengguna, status, serta mengurutkannya.
+ * - **Mengurus**: Agregasi data `Laboratory[]`, `Session[]`, dan `GeoPoint` pengguna menjadi `LaboratoryListItem[]` terurut.
+ * - **Berkaitan dengan**: `getLaboratoryActivitySummary` di `labActivityUtils`, `calculateDistanceMeters`, dan `LaboratoryMapsView`.
+ */
 export const buildLaboratoryListItems = (
   laboratories: Laboratory[],
   sessions: Session[],
@@ -177,6 +202,11 @@ export const buildLaboratoryListItems = (
   });
 };
 
+/**
+ * Menyaring daftar item laboratorium berdasarkan kata kunci pencarian dan mode filter status/koordinat.
+ * - **Mengurus**: Filter array `LaboratoryListItem[]` sesuai `searchQuery` dan `filterMode` (`all`, `active`, `available`, `no_coords`).
+ * - **Berkaitan dengan**: `LaboratoryMapsView` untuk memperbarui daftar lab dan pin peta yang tampil.
+ */
 export const filterLaboratoryItems = (
   items: LaboratoryListItem[],
   options: {
@@ -225,6 +255,11 @@ export const filterLaboratoryItems = (
   });
 };
 
+/**
+ * Menentukan ID laboratorium yang terpilih secara efektif dari daftar hasil filter.
+ * - **Mengurus**: Sinkronisasi state `currentSelectedId` agar tetap valid dengan `filteredItems` atau jatuh ke `preferredLabId`/item pertama.
+ * - **Berkaitan dengan**: `LaboratoryMapsView` saat daftar laboratorium berubah akibat pencarian atau filter.
+ */
 export const resolveSelectedLaboratoryId = (
   filteredItems: LaboratoryListItem[],
   currentSelectedId: string,
@@ -251,6 +286,11 @@ export const resolveSelectedLaboratoryId = (
   return filteredItems[0].laboratory.id;
 };
 
+/**
+ * Menggeser posisi marker yang berdekatan/bertumpuk secara radial agar semua pin laboratorium dapat diklik di peta.
+ * - **Mengurus**: Pengelompokan klaster koordinat `Laboratory[]` dan pembentukan array `PositionedLabMarker[]`.
+ * - **Berkaitan dengan**: `hasValidLabCoordinates`, `LaboratoryMapsView`, dan renderer marker di `osmMapHtml`.
+ */
 export const offsetOverlappingMarkerPoints = (
   laboratories: Laboratory[]
 ): PositionedLabMarker[] => {
@@ -312,6 +352,11 @@ export const offsetOverlappingMarkerPoints = (
   return positioned;
 };
 
+/**
+ * Menghitung batas geografis (north, south, east, west) dan titik tengah dari seluruh laboratorium berkoordinat valid.
+ * - **Mengurus**: Agregasi koordinat `Laboratory[]` menjadi objek `MapCoordinateBounds` atau `null`.
+ * - **Berkaitan dengan**: `hasValidLabCoordinates` dan pemetaan batas area pada fitur peta laboratorium.
+ */
 export const computeMapBounds = (
   laboratories: Laboratory[]
 ): MapCoordinateBounds | null => {

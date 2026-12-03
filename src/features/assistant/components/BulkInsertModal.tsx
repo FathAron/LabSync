@@ -73,6 +73,12 @@ const FIELD_LABELS: Record<string, string> = {
   uid: 'UID (opsional)',
 };
 
+/**
+ * Membaca isi teks dari file CSV yang dipilih di platform web maupun native.
+ * - Tugas: Mengambil string konten CSV menggunakan `webFile.text()` di web atau `expo-file-system` di perangkat mobile.
+ * - Mengurus: File URI lokal dan objek file browser.
+ * - Berkaitan dengan: `handlePickCsv` dan `BulkInsertModal`.
+ */
 const readCsvContent = async (
   uri: string,
   webFile?: { text: () => Promise<string> }
@@ -89,20 +95,44 @@ const readCsvContent = async (
   return await csvFile.text();
 };
 
+/**
+ * Mengambil daftar nama field CSV yang diharapkan untuk jenis impor tertentu.
+ * - Tugas: Mengembalikan array kunci kolom dari `CSV_HEADERS` berdasarkan `kind`.
+ * - Mengurus: Skema kolom untuk mode `laboratory`, `student`, atau `asprak`.
+ * - Berkaitan dengan: `csvBulkUtils` dan `BulkInsertModal`.
+ */
 const getFieldKeys = (kind: ImportKind): string[] => {
   return CSV_HEADERS[kind];
 };
 
+/**
+ * Mengembalikan label judul berbahasa Indonesia untuk mode impor yang aktif.
+ * - Tugas: Memetakan `ImportKind` menjadi teks `Laboratorium`, `Praktikan`, atau `Asprak`.
+ * - Mengurus: Tampilan label UI pada header validasi dan pesan sukses.
+ * - Berkaitan dengan: `BulkInsertModal`.
+ */
 const getModeTitle = (kind: ImportKind): string => {
   if (kind === 'laboratory') return 'Laboratorium';
   if (kind === 'student') return 'Praktikan';
   return 'Asprak';
 };
 
+/**
+ * Menghasilkan nama file template CSV yang akan diunduh atau dibagikan.
+ * - Tugas: Membentuk string nama file berformat `template_<kind>_labsync.csv`.
+ * - Mengurus: Penamaan file template saat ekspor template.
+ * - Berkaitan dengan: `handleDownloadTemplate`.
+ */
 const getTemplateName = (kind: ImportKind): string => {
   return `template_${kind}_labsync.csv`;
 };
 
+/**
+ * Modal untuk melakukan impor data massal (Bulk Insert) laboratorium, praktikan, dan Asprak via CSV.
+ * - Tugas: Mengelola alur unduh template, unggah file CSV, review/edit tiap baris, validasi, dan penyimpanan batch.
+ * - Mengurus: State `kind`, `selectedLabId`, `rows`, status `busy`, serta pesan error dan sukses.
+ * - Berkaitan dengan: `csvBulkUtils`, `AppModal`, dan callback `onCreateLaboratory` / `onAssignStudentToLaboratory` / `onAssignAssistantToLaboratory`.
+ */
 const BulkInsertModal = ({
   visible,
   laboratories,
@@ -131,6 +161,12 @@ const BulkInsertModal = ({
 
   const fields = getFieldKeys(kind);
 
+  /**
+   * Mengatur ulang seluruh state modal impor ke kondisi awal.
+   * - Tugas: Mengosongkan daftar baris review, nama file, lab terpilih, dan pesan feedback.
+   * - Mengurus: State internal `BulkInsertModal`.
+   * - Berkaitan dengan: `handleClose`.
+   */
   const resetImport = () => {
     setKind('laboratory');
     setSelectedLabId('');
@@ -140,12 +176,24 @@ const BulkInsertModal = ({
     setSuccessMsg('');
   };
 
+  /**
+   * Menutup modal impor setelah memastikan tidak ada proses penyimpanan yang sedang berjalan.
+   * - Tugas: Mereset state impor dan memanggil callback `onClose`.
+   * - Mengurus: Siklus tutup modal dan pencegahan penutupan saat `busy`.
+   * - Berkaitan dengan: `AppModal` dan `resetImport`.
+   */
   const handleClose = () => {
     if (busy) return;
     resetImport();
     onClose();
   };
 
+  /**
+   * Mengubah jenis data yang akan diimpor (`laboratory`, `student`, atau `asprak`).
+   * - Tugas: Memperbarui `kind` dan membersihkan baris review serta pesan status sebelumnya.
+   * - Mengurus: State `kind`, `rows`, `fileName`, `error`, dan `successMsg`.
+   * - Berkaitan dengan: `BulkInsertModal`.
+   */
   const handleChangeKind = (nextKind: ImportKind) => {
     if (busy) return;
 
@@ -156,6 +204,12 @@ const BulkInsertModal = ({
     setSuccessMsg('');
   };
 
+  /**
+   * Menjalankan validasi untuk satu baris review terhadap data lab, user pool, dan baris lain.
+   * - Tugas: Memanggil `validateBulkImportRow` dengan konteks state modal saat ini.
+   * - Mengurus: Hasil validasi error dan `matchedUser` untuk satu `ReviewRow`.
+   * - Berkaitan dengan: `validateBulkImportRow` dan `handleAcceptRow` / `handleSave`.
+   */
   const getRowValidation = (row: ReviewRow): ValidationResult =>
     validateBulkImportRow({
       row,
@@ -166,6 +220,12 @@ const BulkInsertModal = ({
       allRows: rows,
     });
 
+  /**
+   * Menyiapkan dan mengunduh (web) atau membagikan (native) file template CSV.
+   * - Tugas: Membentuk konten CSV dengan BOM UTF-8 lalu memicu download browser atau `Share.share`.
+   * - Mengurus: Ekspor template CSV dan penanganan error jika gagal.
+   * - Berkaitan dengan: `createCsvTemplate` dan `getTemplateName`.
+   */
   const handleDownloadTemplate = async () => {
     setError('');
 
@@ -200,6 +260,12 @@ const BulkInsertModal = ({
     }
   };
 
+  /**
+   * Memilih file CSV dari perangkat, mem-parsing isinya, dan memetakan ke daftar baris review.
+   * - Tugas: Membuka `DocumentPicker`, memvalidasi ekstensi dan header CSV, lalu mengisi state `rows`.
+   * - Mengurus: File CSV pilihan pengguna, state `rows`, `fileName`, dan `error`.
+   * - Berkaitan dengan: `parseCsvRecords`, `normalizeCsvHeader`, dan `readCsvContent`.
+   */
   const handlePickCsv = async () => {
     if (busy) return;
 
@@ -303,6 +369,12 @@ const BulkInsertModal = ({
     }
   };
 
+  /**
+   * Memperbarui nilai salah satu field pada baris review tertentu dan mereset status penerimaannya.
+   * - Tugas: Mengubah nilai field di `row.values` serta menandai baris perlu direview ulang.
+   * - Mengurus: State `rows` pada `BulkInsertModal`.
+   * - Berkaitan dengan: Input teks pada kartu review baris CSV.
+   */
   const handleUpdateField = (
     rowId: string,
     field: string,
@@ -326,6 +398,12 @@ const BulkInsertModal = ({
     );
   };
 
+  /**
+   * Menandai satu baris review sebagai diterima (`accepted`) jika lolos validasi.
+   * - Tugas: Mengecek `getRowValidation(row)`, menampilkan error jika tidak valid, atau mengaktifkan flag `accepted`.
+   * - Mengurus: State `rows` dan `error`.
+   * - Berkaitan dengan: `getRowValidation` dan `handleSave`.
+   */
   const handleAcceptRow = (row: ReviewRow) => {
     const validation = getRowValidation(row);
 
@@ -347,6 +425,12 @@ const BulkInsertModal = ({
     );
   };
 
+  /**
+   * Menandai satu baris review sebagai ditolak (`denied`) agar tidak ikut disimpan.
+   * - Tugas: Mengatur `accepted: false` dan `denied: true` pada baris yang dipilih.
+   * - Mengurus: State `rows` dan `error`.
+   * - Berkaitan dengan: `BulkInsertModal`.
+   */
   const handleDenyRow = (rowId: string) => {
     setRows((previous) =>
       previous.map((row) =>
@@ -368,6 +452,12 @@ const BulkInsertModal = ({
     return getRowValidation(row).errors.length === 0;
   }).length;
 
+  /**
+   * Menyimpan seluruh baris valid yang telah diterima ke backend/Firestore secara berurutan.
+   * - Tugas: Mengirim pembuatan lab atau penugasan mahasiswa/Asprak untuk tiap baris diterima dan mencatat hasil sukses/gagal.
+   * - Mengurus: State `busy`, `rows` (`saved`, `saveError`), `error`, dan `successMsg`.
+   * - Berkaitan dengan: `onCreateLaboratory`, `onAssignStudentToLaboratory`, dan `onAssignAssistantToLaboratory`.
+   */
   const handleSave = async () => {
     if (busy) return;
 

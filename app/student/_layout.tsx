@@ -9,6 +9,12 @@ import { useStudentModule } from '../../src/features/student/useStudentModule';
 import { useLeave } from '../../src/hooks/useLeave';
 import { useFines } from '../../src/hooks/useFines';
 
+/**
+ * Layout navigasi tab utama untuk modul praktikan (Beranda, Riwayat, Perizinan, Peta Lab, Denda).
+ * - Tugas: Mengonfigurasi Expo Router Tabs, ikon, warna aktif/nonaktif, dan badge notifikasi tiap tab.
+ * - Mengurus: Tampilan tab bar, safe area insets, serta hitungan badge todo sesi, riwayat, izin pending, dan denda.
+ * - Berkaitan dengan: expo-router (Tabs), useApp, useStudentModule, useLeave, useFines, dan seluruh layar /student/*.
+ */
 const StudentLayout = () => {
   const insets = useSafeAreaInsets();
   const { currentStudent } = useApp();

@@ -16,6 +16,12 @@ const PADDING_MAP = {
   lg: spacing.xl,
 };
 
+/**
+ * Komponen wadah kartu standar untuk mengelompokkan konten UI dengan border dan bayangan konsisten.
+ * - **Tugas**: Merender kontainer `View` bergaya kartu dengan opsi padding (`none`, `sm`, `md`, `lg`) dan sorotan (`highlighted`).
+ * - **Mengurus**: Tata letak dan gaya visual permukaan kartu (`children`, `padding`, `highlighted`, `style`) menggunakan `PADDING_MAP`.
+ * - **Berkaitan dengan**: Token tema pada `../../styles/theme` (`colors`, `radius`, `shadows`, `spacing`) serta seluruh screen yang menampilkan panel informasi.
+ */
 export const AppCard: React.FC<AppCardProps> = ({
   children,
   highlighted = false,

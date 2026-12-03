@@ -13,6 +13,13 @@ interface Props {
   message?: string;
 }
 
+/**
+ * Menampilkan tampilan status kosong (empty state) pada modul praktikan.
+ *
+ * - **Tugas**: Merender ikon lingkaran, judul, dan pesan penjelasan opsional ketika daftar atau data kosong.
+ * - **Mengurus**: Tampilan UI empty state dengan ikon default `'information-circle-outline'`.
+ * - **Berkaitan dengan**: `studentTokens` dan screen praktikan yang menampilkan daftar sesi, riwayat, atau pembayaran.
+ */
 const StudentEmptyState = ({ icon = 'information-circle-outline', title, message }: Props) => (
   <View style={styles.wrap}>
     <View style={styles.iconCircle}>

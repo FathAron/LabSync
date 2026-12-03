@@ -35,6 +35,12 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
+/**
+ * Layar utama (beranda) modul praktikan yang menampilkan aksi presensi, ringkasan, dan jadwal praktikum.
+ * - Tugas: Menampilkan kartu aksi QR/kode manual, ringkasan hadir/kelas/denda, kalender mingguan, dan daftar sesi.
+ * - Mengurus: State filter tanggal, ekspansi bagian sesi, penanganan deep-link sessionId, serta pengelompokan sesi.
+ * - Berkaitan dengan: useStudentModule, useApp, useFines, WeeklyCalendarStrip, SessionCard, dan rute /student/*.
+ */
 export default function StudentDashboardScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ sessionId?: string | string[] }>();
@@ -92,6 +98,12 @@ export default function StudentDashboardScreen() {
     [mySessions]
   );
 
+  /**
+   * Memilih atau membatalkan pilihan tanggal pada kalender mingguan untuk memfilter sesi.
+   * - Tugas: Mengaktifkan filter tanggal tertentu atau menonaktifkannya jika tanggal yang sama diketuk ulang.
+   * - Mengurus: State selectedDate dan dateFilterActive.
+   * - Berkaitan dengan: WeeklyCalendarStrip dan daftar displayedSessions.
+   */
   const handleSelectDate = useCallback(
     (dateIso: string) => {
       if (dateFilterActive && selectedDate === dateIso) {
@@ -104,11 +116,23 @@ export default function StudentDashboardScreen() {
     [dateFilterActive, selectedDate]
   );
 
+  /**
+   * Mengatur ulang filter tanggal kembali ke hari ini (WIB) dan menampilkan semua jadwal.
+   * - Tugas: Mereset selectedDate ke tanggal Jakarta saat ini dan mematikan dateFilterActive.
+   * - Mengurus: State selectedDate dan dateFilterActive.
+   * - Berkaitan dengan: getJakartaTodayString dan WeeklyCalendarStrip.
+   */
   const handleResetDate = () => {
     setSelectedDate(getJakartaTodayString());
     setDateFilterActive(false);
   };
 
+  /**
+   * Mengubah status buka/tutup bagian daftar sesi dengan animasi transisi layout.
+   * - Tugas: Memicu LayoutAnimation lalu membalikkan nilai boolean state ekspansi bagian sesi.
+   * - Mengurus: State UI activeExpanded, upcomingExpanded, atau closedExpanded.
+   * - Berkaitan dengan: LayoutAnimation dan daftar sesi aktif, mendatang, serta selesai.
+   */
   const toggleSection = (setter: React.Dispatch<React.SetStateAction<boolean>>) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setter((prev) => !prev);
@@ -203,6 +227,12 @@ export default function StudentDashboardScreen() {
     );
   }
 
+  /**
+   * Membuka layar pemindai QR Code presensi dengan parameter opsional ID sesi.
+   * - Tugas: Menavigasi praktikan ke halaman /student/scanner.
+   * - Mengurus: Navigasi router Expo dengan query param sessionId.
+   * - Berkaitan dengan: expo-router dan layar StudentQrScannerScreen (/student/scanner).
+   */
   const openQrScanner = (sessionId?: string) => {
     router.push({
       pathname: '/student/scanner',
@@ -210,6 +240,12 @@ export default function StudentDashboardScreen() {
     });
   };
 
+  /**
+   * Membuka layar input kode presensi manual 6 digit dengan parameter opsional ID sesi.
+   * - Tugas: Menavigasi praktikan ke halaman /student/attendance.
+   * - Mengurus: Navigasi router Expo dengan query param sessionId.
+   * - Berkaitan dengan: expo-router dan layar StudentManualAttendanceScreen (/student/attendance).
+   */
   const openManualEntry = (sessionId?: string) => {
     router.push({
       pathname: '/student/attendance',

@@ -27,8 +27,18 @@ const MONTH_NAMES = [
   'Des',
 ];
 
+/**
+ * Tugas: Menambahkan angka nol di depan bilangan agar selalu terdiri dari minimal dua digit.
+ * Mengurus: Pemformatan angka tanggal atau bulan menjadi string dua digit.
+ * Berkaitan dengan: `formatUtcDateYmd` dan `WeeklyCalendarStrip`.
+ */
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/**
+ * Tugas: Mengonversi string tanggal `YYYY-MM-DD` menjadi objek `Date` UTC dengan fallback ke tanggal hari ini di zona waktu Jakarta.
+ * Mengurus: Parsing komponen tahun, bulan, dan hari melalui `parseJakartaDate` dan `getJakartaTodayString`.
+ * Berkaitan dengan: `dateUtils` serta kalkulasi rentang minggu pada `WeeklyCalendarStrip`.
+ */
 const buildUtcDateFromYmd = (ymd: string): Date => {
   const parts = parseJakartaDate(ymd);
   if (parts) {
@@ -41,9 +51,19 @@ const buildUtcDateFromYmd = (ymd: string): Date => {
   return new Date();
 };
 
+/**
+ * Tugas: Memformat objek `Date` UTC menjadi string tanggal berformat `YYYY-MM-DD`.
+ * Mengurus: Ekstraksi tahun, bulan, dan tanggal UTC dengan bantuan `pad`.
+ * Berkaitan dengan: `handlePrevWeek` dan `handleNextWeek` pada `WeeklyCalendarStrip`.
+ */
 const formatUtcDateYmd = (d: Date): string =>
   `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 
+/**
+ * Tugas: Menampilkan strip kalender mingguan (Senin–Minggu) lengkap dengan navigasi antar minggu, penanda hari ini, dan titik indikator sesi.
+ * Mengurus: Kalkulasi memoized `weekDays` dan `weekRangeLabel` berbasis `selectedDate`, serta interaksi pemilihan tanggal.
+ * Berkaitan dengan: `dateUtils` (`getJakartaTodayString`, `parseJakartaDate`) dan screen jadwal/beranda yang memakai filter tanggal.
+ */
 const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
   selectedDate,
   onSelectDate,
@@ -90,12 +110,22 @@ const WeeklyCalendarStrip: React.FC<WeeklyCalendarStripProps> = ({
     return { weekDays: days, weekRangeLabel: rangeText };
   }, [selectedDate]);
 
+  /**
+   * Tugas: Menggeser tanggal terpilih mundur 7 hari ke minggu sebelumnya.
+   * Mengurus: Manipulasi tanggal via `buildUtcDateFromYmd` dan pemanggilan `onSelectDate`.
+   * Berkaitan dengan: Tombol navigasi minggu sebelumnya pada `WeeklyCalendarStrip`.
+   */
   const handlePrevWeek = () => {
     const d = buildUtcDateFromYmd(selectedDate);
     d.setUTCDate(d.getUTCDate() - 7);
     onSelectDate(formatUtcDateYmd(d));
   };
 
+  /**
+   * Tugas: Menggeser tanggal terpilih maju 7 hari ke minggu berikutnya.
+   * Mengurus: Manipulasi tanggal via `buildUtcDateFromYmd` dan pemanggilan `onSelectDate`.
+   * Berkaitan dengan: Tombol navigasi minggu berikutnya pada `WeeklyCalendarStrip`.
+   */
   const handleNextWeek = () => {
     const d = buildUtcDateFromYmd(selectedDate);
     d.setUTCDate(d.getUTCDate() + 7);

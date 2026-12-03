@@ -29,6 +29,9 @@ interface QrCodeSvgProps {
 /**
  * Merender QR Code presensi beresolusi tinggi menggunakan SVG tunggal (atau fallback grid View murni
  * bila `react-native-svg` belum terkompilasi pada native binary dev client).
+ * - Tugas: Mengonversi string payload QR menjadi matriks modul dan merendernya dalam bingkai kartu QR.
+ * - Mengurus: Kalkulasi path SVG, quiet zone, ukuran modul responsif, serta fallback rendering View.
+ * - Berkaitan dengan: `qrcode/lib/core/qrcode`, `loadSafeSvgModule`, dan `AssistantQrSessionView`.
  */
 export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   value,

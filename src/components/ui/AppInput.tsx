@@ -22,6 +22,12 @@ interface AppInputProps extends TextInputProps {
   rightIconLabel?: string;
 }
 
+/**
+ * Komponen input teks kustom dengan label, ikon kiri/kanan, teks bantuan, dan pesan error.
+ * - **Tugas**: Merender `TextInput` terbungkus label, tombol ikon kanan opsional, serta tampilan fokus dan validasi error.
+ * - **Mengurus**: State internal `focused`, gaya border/latar saat fokus atau error, penerusan event `onFocus`/`onBlur`, dan aksi `onRightIconPress`.
+ * - **Berkaitan dengan**: Token tema pada `../../styles/theme` (`colors`, `radius`, `spacing`), `@expo/vector-icons` (`Ionicons`), serta form autentikasi dan input data lainnya.
+ */
 export const AppInput: React.FC<AppInputProps> = ({
   label,
   helperText,

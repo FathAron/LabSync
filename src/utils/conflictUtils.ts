@@ -31,6 +31,12 @@ export interface ConflictCheckResult {
   allWarnings: string[];
 }
 
+/**
+ * Mengonversi string waktu (format `HH:mm`, `HH.mm`, atau dengan akhiran `WIB`) menjadi total menit sejak tengah malam.
+ * - Tugas: Mem-parsing string jam menjadi angka menit (`0..1439`) atau `null` jika format tidak valid.
+ * - Mengurus: Data string waktu mulai/selesai sesi praktikum.
+ * - Berkaitan dengan: `checkScheduleConflicts` dan `isTimeOverlapping` di modul ini.
+ */
 export const timeToMinutes = (timeStr?: string | null): number | null => {
   if (!timeStr) return null;
   const clean = timeStr.trim().replace('.', ':').replace(/\s*WIB/i, '');
@@ -42,6 +48,12 @@ export const timeToMinutes = (timeStr?: string | null): number | null => {
   return hours * 60 + minutes;
 };
 
+/**
+ * Memeriksa apakah dua rentang waktu dalam satuan menit saling bertumpang tindih.
+ * - Tugas: Mengevaluasi irisan interval `[startA, endA)` dan `[startB, endB)`.
+ * - Mengurus: Data numerik menit awal dan akhir dari dua jadwal sesi.
+ * - Berkaitan dengan: `checkScheduleConflicts` untuk deteksi bentrok waktu praktikum.
+ */
 export const isTimeOverlapping = (
   startA: number,
   endA: number,
@@ -51,6 +63,12 @@ export const isTimeOverlapping = (
   return startA < endB && startB < endA;
 };
 
+/**
+ * Mendeteksi potensi bentrok jadwal praktikum baik dari sisi laboratorium fisik maupun kelas/kelompok praktikan.
+ * - Tugas: Membandingkan jadwal target terhadap daftar sesi yang sudah ada pada tanggal yang sama dan mengumpulkan pesan peringatan bentrok.
+ * - Mengurus: Data input jadwal (`ScheduleConflictCheckInput`), daftar `Session`, dan hasil deteksi `ConflictCheckResult`.
+ * - Berkaitan dengan: `timeToMinutes`, `isTimeOverlapping`, `normalizeMainClass` & `formatDisplayClass` (`./classUtils`), serta fitur penjadwalan sesi.
+ */
 export const checkScheduleConflicts = ({
   date,
   startTime,

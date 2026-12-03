@@ -20,6 +20,12 @@ export interface FormattedError {
   technicalDetails: string;
 }
 
+/**
+ * Mengekstrak pesan teks dari objek error dengan berbagai kemungkinan tipe (`string`, `Error`, atau objek dengan properti `message`).
+ * - Tugas: Mengambil string pesan error secara aman dari nilai `unknown`.
+ * - Mengurus: Data error mentah yang dilempar oleh API, Firebase, atau runtime JS.
+ * - Berkaitan dengan: `formatContextualError` di modul ini.
+ */
 const extractErrorMessage = (error: unknown): string => {
   if (typeof error === 'string') return error;
   if (error instanceof Error) return error.message;
@@ -29,6 +35,12 @@ const extractErrorMessage = (error: unknown): string => {
   return '';
 };
 
+/**
+ * Mengekstrak kode error (huruf kecil) dari objek error jika memiliki properti `code`.
+ * - Tugas: Mengambil properti `code` dari error bertipe `unknown` dan menormalkannya ke lowercase.
+ * - Mengurus: Kode error teknis (seperti kode error Firebase Auth/Firestore).
+ * - Berkaitan dengan: `formatContextualError` di modul ini.
+ */
 const extractErrorCode = (error: unknown): string => {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     return String((error as { code: unknown }).code).toLowerCase();
@@ -36,6 +48,12 @@ const extractErrorCode = (error: unknown): string => {
   return '';
 };
 
+/**
+ * Memeriksa apakah error disebabkan oleh gangguan jaringan, offline, atau timeout.
+ * - Tugas: Mencocokkan kata kunci jaringan pada kombinasi kode dan pesan error.
+ * - Mengurus: Klasifikasi kategori error `network`.
+ * - Berkaitan dengan: `formatContextualError` dan penanganan error koneksi/API.
+ */
 export const isNetworkRelated = (code: string, message: string): boolean => {
   const target = `${code} ${message}`.toLowerCase();
   return (
@@ -50,6 +68,12 @@ export const isNetworkRelated = (code: string, message: string): boolean => {
   );
 };
 
+/**
+ * Memeriksa apakah error berkaitan dengan penolakan hak akses atau izin keamanan.
+ * - Tugas: Mendeteksi indikator `permission-denied`, `unauthorized`, atau `forbidden` pada kode/pesan error.
+ * - Mengurus: Klasifikasi kategori error `permission` atau `storage`.
+ * - Berkaitan dengan: `formatContextualError` dan aturan keamanan Firestore/Storage.
+ */
 export const isPermissionRelated = (code: string, message: string): boolean => {
   const target = `${code} ${message}`.toLowerCase();
   return (
@@ -61,6 +85,12 @@ export const isPermissionRelated = (code: string, message: string): boolean => {
   );
 };
 
+/**
+ * Memeriksa apakah error disebabkan oleh sesi autentikasi yang tidak valid atau sudah kedaluwarsa.
+ * - Tugas: Mendeteksi kode/pesan error autentikasi Firebase seperti `unauthenticated` atau token kedaluwarsa.
+ * - Mengurus: Klasifikasi kategori error `auth`.
+ * - Berkaitan dengan: `formatContextualError` dan alur autentikasi/login LabSync.
+ */
 export const isAuthRelated = (code: string, message: string): boolean => {
   const target = `${code} ${message}`.toLowerCase();
   return (
@@ -83,6 +113,12 @@ export type OperationContext =
   | 'auth'
   | 'general';
 
+/**
+ * Mengubah error teknis mentah menjadi pesan berbahasa Indonesia yang ramah pengguna sesuai konteks operasi.
+ * - Tugas: Mengklasifikasikan `rawError` ke kategori tertentu dan mengembalikan `FormattedError` berisi pesan kontekstual serta detail teknis.
+ * - Mengurus: Data error mentah, `OperationContext`, dan output pesan UI/logging.
+ * - Berkaitan dengan: `extractErrorMessage`, `extractErrorCode`, `isNetworkRelated`, `isPermissionRelated`, `isAuthRelated`, serta seluruh service/screen yang menangani error.
+ */
 export const formatContextualError = (
   rawError: unknown,
   context: OperationContext = 'general'

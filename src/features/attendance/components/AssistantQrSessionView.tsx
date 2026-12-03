@@ -42,6 +42,12 @@ interface AssistantQrSessionViewProps {
   onBack: () => void;
 }
 
+/**
+ * Memformat sisa detik menjadi teks hitung mundur yang mudah dibaca.
+ * - Tugas: Mengonversi jumlah detik menjadi format `X dtk` atau `Xm YYd`.
+ * - Mengurus: Kalkulasi menit/detik dan padding angka untuk tampilan timer kode manual.
+ * - Berkaitan dengan: Komponen `AssistantQrSessionView` pada kartu kode presensi manual.
+ */
 const formatCountdown = (seconds: number): string => {
   const s = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(s / 60);
@@ -50,6 +56,12 @@ const formatCountdown = (seconds: number): string => {
   return `${mins}m ${String(rem).padStart(2, '0')}d`;
 };
 
+/**
+ * Tampilan sesi presensi QR & kode manual untuk asisten praktikum.
+ * - Tugas: Menampilkan QR Code dinamis, kode 6 digit, kontrol buka/kunci/tutup sesi, dan monitoring kehadiran real-time.
+ * - Mengurus: State challenge QR/manual, sinkronisasi offset waktu server, daftar hadir/izin/belum hadir, dan aksi sesi.
+ * - Berkaitan dengan: `attendanceQrService`, `usePracticum`, `useLaboratories`, `useLeave`, `QrCodeSvg`, dan `AttendanceSummaryModal`.
+ */
 export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   sessionId,
   onBack,
@@ -102,6 +114,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     return Math.min(236, Math.max(192, width - 110));
   }, [width]);
 
+  /**
+   * Meminta atau merotasi challenge QR dan kode manual presensi dari server.
+   * - Tugas: Mengambil payload QR dan kode 6 digit terbaru beserta opsi mulai sesi atau rotasi paksa.
+   * - Mengurus: State `loading`, `refreshingQr`, `regeneratingCode`, `errorMsg`, `serverOffsetMs`, dan `challenge`.
+   * - Berkaitan dengan: `requestSessionAttendanceChallenge` dan efek auto-rotasi pada `AssistantQrSessionView`.
+   */
   const fetchChallenge = useCallback(
     async (opts: {
       startSession?: boolean;
@@ -146,6 +164,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     [sessionId]
   );
 
+  /**
+   * Memuat ulang status presensi sesi saat ini dari server tanpa langsung membuka presensi.
+   * - Tugas: Mengecek apakah jendela presensi sesi sedang terbuka dan menyinkronkan data sesi serta challenge aktif.
+   * - Mengurus: State `loading`, `errorMsg`, `serverOffsetMs`, `statusSession`, dan `challenge`.
+   * - Berkaitan dengan: `fetchSessionAttendanceStatus` dan tombol muat ulang status pada kartu error.
+   */
   const loadChallengeStatus = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -176,6 +200,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   useEffect(() => {
     let active = true;
 
+    /**
+     * Memeriksa status presensi awal saat komponen dimuat.
+     * - Tugas: Mengambil status sesi dan challenge aktif secara aman dengan penjagaan flag `active`.
+     * - Mengurus: State awal `statusSession`, `challenge`, `serverOffsetMs`, `errorMsg`, dan `loading`.
+     * - Berkaitan dengan: `fetchSessionAttendanceStatus` dan lifecycle mount `AssistantQrSessionView`.
+     */
     const initChallengeStatus = async () => {
       try {
         const res = await fetchSessionAttendanceStatus(sessionId);
@@ -208,6 +238,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     };
   }, [sessionId]);
 
+  /**
+   * Membuka jendela presensi mahasiswa serta menerbitkan QR Code dan kode 6 digit.
+   * - Tugas: Mengaktifkan sesi (jika belum ACTIVE) dan meminta challenge presensi baru dari server.
+   * - Mengurus: State `openingAttendance`, `errorMsg`, `statusSession`, `challenge`, dan notifikasi toast.
+   * - Berkaitan dengan: `requestSessionAttendanceChallenge` dan `showToast` dari `AppContext`.
+   */
   const handleOpenAttendance = useCallback(async () => {
     if (openingAttendance) return;
     setOpeningAttendance(true);
@@ -234,6 +270,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     }
   }, [liveSession?.status, openingAttendance, sessionId, showToast, statusSession?.status]);
 
+  /**
+   * Mengunci sementara jendela presensi mahasiswa tanpa menutup sesi praktikum.
+   * - Tugas: Menonaktifkan QR dan kode manual aktif agar mahasiswa tidak dapat melakukan presensi.
+   * - Mengurus: State `lockingAttendance`, `challenge`, `statusSession`, dan notifikasi toast.
+   * - Berkaitan dengan: `closeSessionAttendanceWindow` dan `showToast` dari `AppContext`.
+   */
   const handleLockAttendance = useCallback(async () => {
     if (lockingAttendance) return;
     setLockingAttendance(true);
@@ -300,6 +342,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     qrRemainingSec,
   ]);
 
+  /**
+   * Menyalin kode presensi manual 6 digit ke clipboard perangkat.
+   * - Tugas: Menyalin `challenge.manualCode` dan memberikan umpan balik haptik serta toast.
+   * - Mengurus: State `copiedRecently`, clipboard sistem, dan notifikasi status penyalinan.
+   * - Berkaitan dengan: `copyTextSafely`, `triggerHapticSelection`, dan `showToast`.
+   */
   const handleCopyCode = async () => {
     if (!challenge?.manualCode) return;
     const outcome = await copyTextSafely(challenge.manualCode);
@@ -313,10 +361,22 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
     }
   };
 
+  /**
+   * Menampilkan dialog konfirmasi lalu menutup sesi praktikum secara permanen.
+   * - Tugas: Meminta konfirmasi asisten (web/native) sebelum menonaktifkan seluruh token presensi dan menutup sesi.
+   * - Mengurus: State `closingSession`, panggilan API penutupan sesi beserta fallback lokal, dan navigasi kembali.
+   * - Berkaitan dengan: `closeSessionAttendanceChallenge`, `closeSession` dari `usePracticum`, dan callback `onBack`.
+   */
   const handleCloseSession = () => {
     const courseName = liveSession?.courseName || challenge?.session.courseName || 'sesi ini';
     const title = 'Tutup Sesi Praktikum?';
     const message = `Menutup ${courseName} akan langsung menonaktifkan QR Code dan kode presensi 6 digit.`;
+    /**
+     * Menjalankan proses penutupan sesi ke backend dengan fallback penutupan lokal.
+     * - Tugas: Memanggil API penutupan challenge sesi dan fallback `closeSession` bila API gagal.
+     * - Mengurus: State `closingSession`, toast hasil, dan pemanggilan `onBack` saat berhasil.
+     * - Berkaitan dengan: `closeSessionAttendanceChallenge` dan `closeSession`.
+     */
     const executeClose = async () => {
       setClosingSession(true);
       try {
@@ -877,6 +937,12 @@ export const AssistantQrSessionView: React.FC<AssistantQrSessionViewProps> = ({
   );
 };
 
+/**
+ * Chip ringkas untuk menampilkan satu informasi metadata sesi (ikon dan label).
+ * - Tugas: Merender pill metadata seperti nama lab, tanggal, jam, atau nama asisten.
+ * - Mengurus: Tampilan ikon Ionicons dan teks satu baris dengan pemotongan otomatis.
+ * - Berkaitan dengan: Header kartu informasi sesi di `AssistantQrSessionView`.
+ */
 const MetaChip: React.FC<{
   icon: React.ComponentProps<typeof Ionicons>['name'];
   label: string;
@@ -889,6 +955,12 @@ const MetaChip: React.FC<{
   </View>
 );
 
+/**
+ * Ubin statistik KPI kehadiran untuk monitoring sesi secara real-time.
+ * - Tugas: Menampilkan angka dan label kategori kehadiran (Tepat Waktu, Terlambat, Izin, Belum Hadir).
+ * - Mengurus: Tampilan kartu KPI dengan warna latar dan teks sesuai kategori.
+ * - Berkaitan dengan: Bagian monitoring kehadiran pada `AssistantQrSessionView`.
+ */
 const KpiTile: React.FC<{
   value: number;
   label: string;

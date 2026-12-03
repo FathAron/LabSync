@@ -16,6 +16,12 @@ type SentimentModule = {
 };
 
 let aiErrorReporter: AIErrorReporter | null = null;
+
+/**
+ * - Tugas: Mendaftarkan atau menghapus callback pelapor error layanan AI.
+ * - Mengurus: Referensi global `aiErrorReporter` untuk pencatatan error non-fatal.
+ * - Berkaitan dengan: `reportAIError`, konteks/hook pelaporan error, serta fitur pengajuan izin.
+ */
 export const setAIErrorReporter = (reporter: AIErrorReporter | null): void => {
   aiErrorReporter = reporter;
 };
@@ -25,6 +31,11 @@ const sentimentModule = require('../../model-edom/sentiment.js') as SentimentMod
 const sentimentModel = require('../../model-edom/model-edom.json') as unknown;
 const predictSentiment = sentimentModule.createSentimentClassifier(sentimentModel);
 
+/**
+ * - Tugas: Mengirim pesan error AI ke reporter terdaftar secara aman tanpa melempar exception.
+ * - Mengurus: Pemanggilan `aiErrorReporter` dengan sumber `'ai'`.
+ * - Berkaitan dengan: `setAIErrorReporter` dan `failedResponse`.
+ */
 const reportAIError = (message: string): void => {
   try {
     aiErrorReporter?.('ai', message);
@@ -33,6 +44,11 @@ const reportAIError = (message: string): void => {
   }
 };
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse<AIClassificationResult>` gagal sekaligus melaporkan error AI.
+ * - Mengurus: Format respons error standar, kode error (`INTERNAL_ERROR` / `AI_UNAVAILABLE`), dan data fallback.
+ * - Berkaitan dengan: `reportAIError`, `classifyLeaveReason`, serta tipe `AIClassificationResult`.
+ */
 const failedResponse = (
   message: string,
   status: 'FAILED' | 'UNAVAILABLE' = 'FAILED'
@@ -53,6 +69,11 @@ const failedResponse = (
   };
 };
 
+/**
+ * - Tugas: Mengklasifikasikan alasan izin praktikan secara online (API AI) dengan fallback otomatis ke klasifier domain & sentimen offline.
+ * - Mengurus: Validasi teks alasan, permintaan HTTP ke endpoint AI (dengan token Firebase Auth), dan pemetaan hasil klasifikasi/sentimen.
+ * - Berkaitan dengan: `classifyLeaveDomainReason`, `model-edom/sentiment.js`, `firebaseConfig` (`auth`), dan `leaveService.createLeaveRequest`.
+ */
 export const classifyLeaveReason = async (
   reason: string
 ): Promise<ApiResponse<AIClassificationResult>> => {

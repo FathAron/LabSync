@@ -1,6 +1,12 @@
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 
+/**
+ * Komponen root default aplikasi LabSync (placeholder/entry tampilan awal).
+ * - Tugas: Merender tampilan pengantar aplikasi LabSync beserta judul, subjudul, dan catatan Sprint 1.
+ * - Mengurus: UI React Native (`View`, `Text`, `StatusBar`) dan styling lokal (`styles`).
+ * - Berkaitan dengan: `expo-status-bar`, `react-native`, dan entry aplikasi Expo.
+ */
 export default function App() {
   return (
     <View style={styles.container}>

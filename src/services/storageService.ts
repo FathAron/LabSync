@@ -20,8 +20,9 @@ import { auth, storage } from './firebaseConfig';
 import type { ApiResponse, LeaveAttachmentMeta } from '../types/models';
 
 /**
- * Menyelesaikan URL unduhan lampiran secara dinamis agar file fallback (`local-leave/`)
- * tetap dapat dibuka lintas perangkat (Web, Emulator, maupun HP fisik di Wi-Fi yang sama).
+ * - Tugas: Menyelesaikan URL unduhan lampiran izin secara dinamis agar file fallback (`local-leave/`) tetap dapat dibuka lintas perangkat (Web, Emulator, maupun HP fisik di Wi-Fi yang sama).
+ * - Mengurus: Metadata lampiran (`storagePath`, `downloadUrl`) dan base URL backend presensi.
+ * - Berkaitan dengan: `attendanceQrService.resolveAttendanceApiBaseUrl` serta komponen penampil lampiran izin.
  */
 export const resolveLeaveAttachmentUrl = (
   att?: Pick<LeaveAttachmentMeta, 'storagePath' | 'downloadUrl'> | null
@@ -60,6 +61,11 @@ export interface UploadAttachmentInput {
   userId: string;
 }
 
+/**
+ * - Tugas: Mengonversi objek `Blob` menjadi string Base64 tanpa prefix data URL.
+ * - Mengurus: Pembacaan file biner melalui `FileReader`.
+ * - Berkaitan dengan: `uploadViaBackendFallback`.
+ */
 const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -76,6 +82,11 @@ const blobToBase64 = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
+/**
+ * - Tugas: Mengunggah file lampiran izin ke endpoint backend LabSync sebagai mekanisme cadangan ketika Firebase Storage gagal/belum aktif.
+ * - Mengurus: Token autentikasi Firebase, konversi Base64, request HTTP POST dengan timeout ke kandidat URL backend, dan metadata `LeaveAttachmentMeta`.
+ * - Berkaitan dengan: `blobToBase64`, `attendanceQrService.resolveAttendanceApiBaseUrlCandidates`, `firebaseConfig.auth`, dan `uploadLeaveAttachment`.
+ */
 const uploadViaBackendFallback = async ({
   blob,
   name,
@@ -184,6 +195,11 @@ const uploadViaBackendFallback = async ({
   };
 };
 
+/**
+ * - Tugas: Memvalidasi dan mengunggah dokumen pendukung izin praktikum ke Firebase Storage, dengan fallback otomatis ke backend LabSync jika gagal.
+ * - Mengurus: Validasi autentikasi, ukuran maksimal (10 MB), tipe MIME yang diizinkan, konversi URI ke Blob, dan penyimpanan file.
+ * - Berkaitan dengan: `firebaseConfig.storage`, `uploadViaBackendFallback`, dan fitur pengajuan izin (`leaveService` / layar izin).
+ */
 export const uploadLeaveAttachment = async ({
   uri,
   name,
@@ -295,7 +311,11 @@ export const uploadLeaveAttachment = async ({
   }
 };
 
-/** Menghapus file orphan dari Storage atau backend lokal jika pembuatan izin di Firestore gagal */
+/**
+ * - Tugas: Menghapus file lampiran yang telanjur diunggah (orphan file) dari Firebase Storage atau backend lokal apabila penyimpanan data izin di Firestore gagal.
+ * - Mengurus: Penghapusan objek di `firebase/storage` atau endpoint DELETE pada backend LabSync.
+ * - Berkaitan dengan: `firebaseConfig.storage`, `firebaseConfig.auth`, `attendanceQrService.resolveAttendanceApiBaseUrlCandidates`, dan alur rollback pengajuan izin.
+ */
 export const deleteLeaveAttachmentFile = async (
   storagePath: string
 ): Promise<void> => {

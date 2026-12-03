@@ -28,6 +28,12 @@ interface SessionControlModalProps {
   onConfirm: () => void;
 }
 
+/**
+ * Modal konfirmasi untuk membuka atau menutup sesi praktikum oleh Aslab/Asprak.
+ * - Tugas: Menampilkan detail sesi yang akan dibuka/ditutup serta ringkasan progres kehadiran dan izin saat sesi hendak ditutup.
+ * - Mengurus: Tampilan responsif modal/bottom sheet, status `submitting`, dan aksi `onConfirm` / `onClose`.
+ * - Berkaitan dengan: `dateUtils` (`formatSessionDate`), `classUtils`, dan screen dashboard asisten.
+ */
 const SessionControlModal = ({
   visible,
   session,

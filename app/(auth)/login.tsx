@@ -15,6 +15,12 @@ import { AppButton, AppCard, AppInput } from '../../src/components/ui';
 import { useApp } from '../../src/context/AppContext';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../src/styles/theme';
 
+/**
+ * Komponen layar autentikasi untuk masuk ke akun LabSync.
+ * - Tugas: Menampilkan form email dan kata sandi, tautan lupa kata sandi, serta navigasi ke pendaftaran atau beranda.
+ * - Mengurus: State `email`, `password`, `showPassword`, `errorMsg`, dan `submitting` beserta tampilan UI login.
+ * - Berkaitan dengan: `useApp` (`login`), `expo-router` (`Link`, `useRouter`), dan rute `/(auth)/forgot-password`, `/(auth)/register`, `/(auth)/welcome`.
+ */
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -26,6 +32,12 @@ export default function LoginScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  /**
+   * Memvalidasi kredensial dan memproses autentikasi login pengguna.
+   * - Tugas: Mengecek kelengkapan email dan kata sandi, lalu memanggil fungsi `login` dan menangani pesan error jika gagal.
+   * - Mengurus: State `errorMsg` dan `submitting` selama proses autentikasi berlangsung.
+   * - Berkaitan dengan: `login` dari `AppContext`.
+   */
   const handleLogin = async () => {
     setErrorMsg(null);
     if (!email.trim()) {

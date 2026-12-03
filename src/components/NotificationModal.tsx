@@ -59,6 +59,11 @@ interface SwipeableItemProps {
   onBlockedDelete: (item: AppNotificationItem) => void;
 }
 
+/**
+ * Tugas: Menampilkan satu item notifikasi yang mendukung gestur geser ke kanan untuk menghapus, tombol tandai dibaca, dan tombol hapus.
+ * Mengurus: Animasi posisi `pan` dan `bgOpacity` via `PanResponder`, serta tampilan UI status baca/belum baca.
+ * Berkaitan dengan: Komponen induk `NotificationModal` melalui callback `onPress`, `onMarkRead`, `onDelete`, dan `onBlockedDelete`.
+ */
 const SwipeableNotificationItem: React.FC<SwipeableItemProps> = ({
   item,
   isRead,
@@ -282,6 +287,11 @@ const SwipeableNotificationItem: React.FC<SwipeableItemProps> = ({
 // MAIN NOTIFICATION MODAL
 // ==========================================
 
+/**
+ * Tugas: Menampilkan modal daftar notifikasi sesi aktif dan pemberitahuan lainnya lengkap dengan aksi baca dan hapus.
+ * Mengurus: State `clearedIds`, `readIds`, `warningMessage`, penggabungan `activeSessions` dengan `notificationList`, serta persistensi per akun di `AsyncStorage`.
+ * Berkaitan dengan: `AppContext`, `AsyncStorage`, `expo-router`, komponen `SwipeableNotificationItem`, dan `Header`.
+ */
 export const NotificationModal: React.FC<NotificationModalProps> = ({
   visible,
   onClose,
@@ -303,6 +313,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   // Muat status persisten per akun dari AsyncStorage
   useEffect(() => {
     let isMounted = true;
+    /**
+     * Tugas: Memuat daftar ID notifikasi yang sudah dihapus dan dibaca dari penyimpanan lokal saat komponen dimount atau akun berubah.
+     * Mengurus: Pembacaan data `AsyncStorage` (`clearedStorageKey`, `readStorageKey`) ke state `clearedIds` dan `readIds`.
+     * Berkaitan dengan: `AsyncStorage` dan efek siklus hidup pada `NotificationModal`.
+     */
     const loadState = async () => {
       try {
         const [savedCleared, savedRead] = await Promise.all([
@@ -325,12 +340,22 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     };
   }, [clearedStorageKey, readStorageKey]);
 
+  /**
+   * Tugas: Memperbarui daftar ID notifikasi yang dihapus dan menyimpannya secara persisten ke `AsyncStorage`.
+   * Mengurus: State `clearedIds` dan penyimpanan lokal `clearedStorageKey`.
+   * Berkaitan dengan: `AsyncStorage`, `handleDeleteOne`, dan `handleClearAllRead`.
+   */
   // Simpan ke AsyncStorage setiap kali ada pembaruan
   const persistCleared = (ids: string[]) => {
     setClearedIds(ids);
     AsyncStorage.setItem(clearedStorageKey, JSON.stringify(ids)).catch(() => {});
   };
 
+  /**
+   * Tugas: Memperbarui daftar ID notifikasi yang sudah dibaca dan menyimpannya secara persisten ke `AsyncStorage`.
+   * Mengurus: State `readIds` dan penyimpanan lokal `readStorageKey`.
+   * Berkaitan dengan: `AsyncStorage`, `handleMarkOneRead`, dan `handleMarkAllRead`.
+   */
   const persistRead = (ids: string[]) => {
     setReadIds(ids);
     AsyncStorage.setItem(readStorageKey, JSON.stringify(ids)).catch(() => {});
@@ -376,6 +401,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     return allNotifications.filter((item) => !readIds.includes(item.id)).length;
   }, [allNotifications, readIds]);
 
+  /**
+   * Tugas: Menghapus satu notifikasi tertentu dari daftar tampilan pengguna.
+   * Mengurus: Penghapusan `warningMessage` dan pembaruan `clearedIds` melalui `persistCleared`.
+   * Berkaitan dengan: `SwipeableNotificationItem` (`onDelete`) dan `persistCleared`.
+   */
   // Hapus SATU NOTIFIKASI (1 per 1)
   const handleDeleteOne = (id: string) => {
     setWarningMessage(null);
@@ -383,6 +413,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     persistCleared(next);
   };
 
+  /**
+   * Tugas: Menandai satu notifikasi tertentu sebagai sudah dibaca jika belum ada di `readIds`.
+   * Mengurus: Pembaruan `warningMessage` dan state `readIds` melalui `persistRead`.
+   * Berkaitan dengan: `SwipeableNotificationItem` (`onMarkRead`), `handleItemPress`, dan `persistRead`.
+   */
   // Tandai SATU NOTIFIKASI sebagai dibaca
   const handleMarkOneRead = (id: string) => {
     setWarningMessage(null);
@@ -392,6 +427,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     }
   };
 
+  /**
+   * Tugas: Menampilkan pesan peringatan ketika pengguna mencoba menghapus notifikasi yang belum dibaca.
+   * Mengurus: State UI `warningMessage` di dalam modal notifikasi.
+   * Berkaitan dengan: `SwipeableNotificationItem` (`onBlockedDelete`).
+   */
   // Hendel saat pengguna mencoba menghapus notifikasi yang BELUM dibaca
   const handleBlockedDelete = (item: AppNotificationItem) => {
     setWarningMessage(
@@ -399,6 +439,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     );
   };
 
+  /**
+   * Tugas: Menandai seluruh notifikasi yang sedang tampil sebagai sudah dibaca.
+   * Mengurus: Penggabungan seluruh ID dari `allNotifications` ke state `readIds` melalui `persistRead`.
+   * Berkaitan dengan: Tombol footer "Tandai Semua Dibaca" dan `persistRead`.
+   */
   // Tandai SEMUA dibaca
   const handleMarkAllRead = () => {
     setWarningMessage(null);
@@ -406,6 +451,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     persistRead(next);
   };
 
+  /**
+   * Tugas: Menghapus seluruh notifikasi yang berstatus sudah dibaca, atau menampilkan peringatan jika belum ada yang dibaca.
+   * Mengurus: Penyaringan `allNotifications` berdasarkan `readIds`, `warningMessage`, dan `clearedIds` via `persistCleared`.
+   * Berkaitan dengan: Tombol footer "Hapus yang Dibaca" dan `persistCleared`.
+   */
   // Hapus SEMUA (hanya yang sudah dibaca)
   const handleClearAllRead = () => {
     setWarningMessage(null);
@@ -422,6 +472,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     persistCleared(next);
   };
 
+  /**
+   * Tugas: Menangani ketukan pada item notifikasi dengan menandainya dibaca, menutup modal, lalu mengarahkan ke rute tujuan jika tersedia.
+   * Mengurus: Status baca notifikasi, penutupan modal (`onClose`), dan navigasi `router.push`.
+   * Berkaitan dengan: `SwipeableNotificationItem` (`onPress`), `handleMarkOneRead`, dan `expo-router`.
+   */
   const handleItemPress = (item: AppNotificationItem) => {
     setWarningMessage(null);
     handleMarkOneRead(item.id);

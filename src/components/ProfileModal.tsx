@@ -22,6 +22,11 @@ interface ProfileModalProps {
   onClose: () => void;
 }
 
+/**
+ * Tugas: Mengambil maksimal dua huruf inisial kapital dari nama lengkap pengguna.
+ * Mengurus: Pemrosesan string nama menjadi teks inisial fallback untuk avatar profil.
+ * Berkaitan dengan: Komponen `ProfileModal` saat `currentUser.avatar` tidak tersedia.
+ */
 const getInitials = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -30,6 +35,11 @@ const getInitials = (name: string): string => {
   return (first + last).toUpperCase();
 };
 
+/**
+ * Tugas: Menampilkan modal detail profil pengguna, peran, kelas/lab, status izin notifikasi, dan tombol keluar akun.
+ * Mengurus: State `loggingOut` dan `notifGranted`, pembacaan data pengguna dari `AppContext`, serta pemeriksaan izin notifikasi saat modal dibuka.
+ * Berkaitan dengan: `AppContext`, `permissionService`, `classUtils`, dan `Header`.
+ */
 export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) => {
   const { currentUser, currentRole, logout } = useApp();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -58,6 +68,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ visible, onClose }) 
       : 'Belum ditugaskan';
   const initials = currentUser.avatar || getInitials(currentUser.name);
 
+  /**
+   * Tugas: Menjalankan proses logout pengguna dan menutup modal profil jika berhasil.
+   * Mengurus: State `loggingOut`, pemanggilan `logout` dari `AppContext`, dan callback `onClose`.
+   * Berkaitan dengan: `AppContext` (`logout`) dan tombol "Keluar dari Akun".
+   */
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);

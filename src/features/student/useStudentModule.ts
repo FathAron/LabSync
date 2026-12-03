@@ -23,6 +23,11 @@ import {
 } from './studentUtils';
 import { isClassMatching } from '../../utils/classUtils';
 
+/**
+ * Hook utama modul praktikan yang mengelola identitas mahasiswa, jadwal sesi kelas, riwayat presensi, dan pengiriman presensi.
+ * - **Mengurus**: Transformasi data `useApp` & `usePracticum` menjadi `student`, `mySessions`, `historyItems`, serta aksi `submitAttendance`.
+ * - **Berkaitan dengan**: `useApp`, `usePracticum`, `studentUtils`, `isClassMatching`, dan screen/tab modul praktikan.
+ */
 export const useStudentModule = () => {
   // Identitas praktikan berasal dari Firebase Auth/AppContext.
   const {
@@ -126,6 +131,11 @@ export const useStudentModule = () => {
   // FIND ATTENDANCE RECORD
   // ==========================================
 
+  /**
+   * Mencari catatan presensi milik praktikan yang sedang login untuk suatu `sessionId`.
+   * - **Mengurus**: Pencarian pada array `records` terstandar berdasarkan `student.id` dan `sessionId`.
+   * - **Berkaitan dengan**: `findStudentRecord` dari `studentUtils` dan tampilan status hadir pada kartu sesi.
+   */
   const findRecord = useCallback(
     (sessionId: Id) =>
       student
@@ -142,6 +152,11 @@ export const useStudentModule = () => {
   // CHECK ATTENDANCE STATUS
   // ==========================================
 
+  /**
+   * Memeriksa apakah praktikan yang sedang login sudah tercatat hadir pada `sessionId` tertentu.
+   * - **Mengurus**: Pengecekan gabungan dari daftar `records` lokal dan fungsi `hasStudentAttended` milik `usePracticum`.
+   * - **Berkaitan dengan**: `findStudentRecord`, `hasStudentAttended`, dan validasi sebelum `submitAttendance`.
+   */
   const isAttended = useCallback(
     (sessionId: Id): boolean => {
       if (!student) return false;
@@ -166,6 +181,11 @@ export const useStudentModule = () => {
   // SUBMIT ATTENDANCE
   // ==========================================
 
+  /**
+   * Memvalidasi kelayakan presensi praktikan lalu mencatat kehadiran ke Firestore melalui `recordAttendance`.
+   * - **Mengurus**: Validasi identitas mahasiswa, keberadaan sesi, kesesuaian kelas, status `ACTIVE`, duplikasi hadir, dan pemanggilan API Firestore.
+   * - **Berkaitan dengan**: `recordAttendance` (`usePracticum`), `isClassMatching`, `isAttended`, dan modal presensi praktikan.
+   */
   const submitAttendance = useCallback(
     async (
       sessionId: Id,

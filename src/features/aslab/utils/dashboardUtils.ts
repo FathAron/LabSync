@@ -80,9 +80,21 @@ export interface AslabDashboardData {
   finance: FinanceSummary;
 }
 
+/**
+ * Menghitung epoch milidetik awal hari (00:00:00.000) dalam zona waktu WIB (UTC+7).
+ * - Tugas: Mengonversi tahun, bulan, dan tanggal ke timestamp UTC yang dikoreksi offset Jakarta.
+ * - Mengurus: Kalkulasi batas awal tanggal berbasis waktu lokal Jakarta.
+ * - Berkaitan dengan: `getJakartaPeriodRange` dan `parseToJakartaEpochMs`.
+ */
 const wibDateStartMs = (year: number, monthIndex: number, day: number): number =>
   Date.UTC(year, monthIndex, day, 0, 0, 0, 0) - JAKARTA_OFFSET_MS;
 
+/**
+ * Memformat timestamp milidetik menjadi string tanggal singkat berbahasa Indonesia.
+ * - Tugas: Mengurai timestamp ke bagian tanggal Jakarta dan menyusunnya dalam format `D MMM YYYY`.
+ * - Mengurus: Representasi teks tanggal singkat untuk label rentang periode dashboard.
+ * - Berkaitan dengan: `parseJakartaDate`, `MONTHS_SHORT_ID`, dan `getJakartaPeriodRange`.
+ */
 const formatShortJakartaDate = (ms: number): string => {
   const parts = parseJakartaDate(ms);
   if (!parts) return '-';
@@ -91,6 +103,9 @@ const formatShortJakartaDate = (ms: number): string => {
 
 /**
  * Menghasilkan rentang waktu awal-akhir (WIB) untuk filter Harian, Mingguan, atau Bulanan.
+ * - Tugas: Menentukan `startMs`, `endMs`, label, dan teks rentang tanggal berdasarkan `period` dan `nowMs`.
+ * - Mengurus: Objek `PeriodRange` untuk penyaringan riwayat sesi dan transaksi keuangan.
+ * - Berkaitan dengan: `AslabDashboardSection`, `buildAslabDashboardData`, dan `dateUtils`.
  */
 export const getJakartaPeriodRange = (
   period: DashboardPeriod,
@@ -150,6 +165,12 @@ export const getJakartaPeriodRange = (
   };
 };
 
+/**
+ * Mengonversi berbagai format input waktu (string tanggal, epoch angka, atau objek tanggal) ke epoch ms WIB.
+ * - Tugas: Menormalkan nilai waktu dari dokumen Firestore atau string tanggal menjadi milidetik yang seragam.
+ * - Mengurus: Parsing tanggal string `YYYY-MM-DD`, ISO timestamp, maupun Firestore Timestamp.
+ * - Berkaitan dengan: `isWithinPeriod`, `sessionTimestampMs`, dan `parseJakartaDate`.
+ */
 const parseToJakartaEpochMs = (input: unknown): number | null => {
   if (typeof input === 'string') {
     const trimmed = input.trim();
@@ -179,12 +200,24 @@ const parseToJakartaEpochMs = (input: unknown): number | null => {
   );
 };
 
+/**
+ * Mengecek apakah suatu timestamp berada di dalam rentang periode dashboard yang dipilih.
+ * - Tugas: Mengonversi `input` ke epoch ms lalu membandingkannya dengan `range.startMs` dan `range.endMs`.
+ * - Mengurus: Validasi rentang waktu untuk penyaringan sesi, tagihan, dan transaksi.
+ * - Berkaitan dengan: `buildAslabDashboardData` dan `getJakartaPeriodRange`.
+ */
 export const isWithinPeriod = (input: unknown, range: PeriodRange): boolean => {
   const ms = parseToJakartaEpochMs(input);
   if (ms === null) return false;
   return ms >= range.startMs && ms <= range.endMs;
 };
 
+/**
+ * Menghitung timestamp mulai sesi praktikum dalam milidetik (WIB) untuk keperluan pengurutan.
+ * - Tugas: Menggabungkan `session.date` dan `session.startTime` menjadi epoch ms, dengan fallback ke `createdAt`.
+ * - Mengurus: Data jadwal `Session` agar dapat diurutkan secara kronologis.
+ * - Berkaitan dengan: `buildAslabDashboardData` dan `parseJakartaDate`.
+ */
 const sessionTimestampMs = (session: Session): number => {
   const parts = parseJakartaDate(session.date);
   if (!parts) return parseToJakartaEpochMs(session.createdAt) ?? 0;
@@ -202,6 +235,12 @@ const sessionTimestampMs = (session: Session): number => {
   );
 };
 
+/**
+ * Memformat nominal angka menjadi string mata uang Rupiah (`Rp ...`).
+ * - Tugas: Membulatkan angka aman dan memformat pemisah ribuan sesuai lokal Indonesia (`id-ID`).
+ * - Mengurus: Tampilan nominal denda dan pendapatan keuangan pada UI dashboard.
+ * - Berkaitan dengan: `AslabDashboardSection`.
+ */
 export const formatRupiah = (amount: number): string => {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return `Rp ${safe.toLocaleString('id-ID')}`;
@@ -209,6 +248,9 @@ export const formatRupiah = (amount: number): string => {
 
 /**
  * Membangun seluruh ringkasan data Dashboard Aslab dari state realtime Firestore.
+ * - Tugas: Mengagregasi status laboratorium, jumlah praktikan/asprak, sesi aktif/mendatang, riwayat sesi, serta ringkasan tagihan dan pembayaran.
+ * - Mengurus: Koleksi data `laboratories`, `sessions`, `students`, `asprakUsers`, `attendanceList`, `invoices`, dan `transactions` sesuai `period`.
+ * - Berkaitan dengan: `AslabDashboardSection`, `labActivityUtils`, dan `getJakartaPeriodRange`.
  */
 export const buildAslabDashboardData = (params: {
   laboratories: Laboratory[];
@@ -309,6 +351,12 @@ export const buildAslabDashboardData = (params: {
     }
   });
 
+  /**
+   * Menentukan nama laboratorium yang ditampilkan pada riwayat sesi.
+   * - Tugas: Mengambil `laboratoryName` pada sesi, atau mencocokkan sesi ke daftar lab, dengan fallback ke nama ruangan.
+   * - Mengurus: Resolusi nama laboratorium untuk item `LabHistoryItem`.
+   * - Berkaitan dengan: `isSessionInLaboratory` dan `buildAslabDashboardData`.
+   */
   const resolveLabName = (session: Session): string => {
     if (session.laboratoryName?.trim()) return session.laboratoryName.trim();
     const matchedLab = laboratories.find((lab) => isSessionInLaboratory(session, lab));

@@ -34,9 +34,19 @@ export interface MidtransCheckoutModalProps {
   onPaymentResult?: (transaction: PaymentTransaction) => void;
 }
 
+/**
+ * Memformat nominal uang ke format mata uang Rupiah Indonesia.
+ * - **Mengurus**: Pembulatan dan pemformatan angka `amount` menjadi string `Rp ...`.
+ * - **Berkaitan dengan**: Tampilan nominal tagihan denda pada komponen `MidtransCheckoutModal`.
+ */
 const formatRupiah = (amount: number): string =>
   `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
 
+/**
+ * Modal checkout pembayaran denda praktikum menggunakan Midtrans Sandbox (WebView di native atau tautan eksternal di web).
+ * - **Mengurus**: Pembuatan sesi transaksi checkout, state loading/error, sinkronisasi status pembayaran, dan tampilan UI modal.
+ * - **Berkaitan dengan**: Hook pembayaran (`useFines` / `useFinesPlaceholder`), `FineInvoice`, dan `PaymentTransaction`.
+ */
 export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
   visible,
   invoice,
@@ -53,6 +63,11 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
   const [checkoutData, setCheckoutData] =
     useState<CreateCheckoutTransactionResult | null>(null);
 
+  /**
+   * Memulai atau mengulang pembuatan transaksi checkout Midtrans Sandbox untuk tagihan aktif.
+   * - **Mengurus**: Pemanggilan `createCheckoutTransaction` serta pembaruan state `creating`, `errorMessage`, dan `checkoutData`.
+   * - **Berkaitan dengan**: Prop `createCheckoutTransaction` dan tombol "Coba Lagi" saat terjadi galat.
+   */
   const startCheckout = useCallback(async () => {
     if (!invoice) return;
     setCreating(true);
@@ -103,6 +118,11 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
     };
   }, [visible, invoice, createCheckoutTransaction]);
 
+  /**
+   * Menyinkronkan status transaksi pembayaran terbaru dari backend dan menutup modal jika pembayaran sudah final.
+   * - **Mengurus**: Pemanggilan `syncTransactionStatus`, guard `syncingRef`, state `syncing`, dan callback `onPaymentResult`.
+   * - **Berkaitan dengan**: `handleNavigationChange` dan tombol "Periksa Status Pembayaran" di footer modal.
+   */
   const handleSyncStatus = useCallback(async () => {
     if (syncingRef.current) return;
     const targetOrderId = checkoutData?.orderId || invoice?.latestOrderId;
@@ -139,6 +159,11 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
     syncTransactionStatus,
   ]);
 
+  /**
+   * Memantau perubahan URL pada `WebView` Midtrans Snap untuk memicu sinkronisasi otomatis saat transaksi selesai.
+   * - **Mengurus**: Deteksi parameter URL penyelesaian Midtrans (`settlement`, `capture`, `status_code=200`, `/finish`).
+   * - **Berkaitan dengan**: Komponen `WebView` dan `handleSyncStatus`.
+   */
   const handleNavigationChange = useCallback(
     (navState: WebViewNavigation) => {
       const url = (navState.url || '').toLowerCase();
@@ -154,6 +179,11 @@ export const MidtransCheckoutModal: React.FC<MidtransCheckoutModalProps> = ({
     [handleSyncStatus]
   );
 
+  /**
+   * Membuka URL halaman pembayaran Midtrans Snap di browser eksternal khusus untuk platform web.
+   * - **Mengurus**: Pemanggilan `Linking.openURL` dengan `checkoutData.redirectUrl` dan penanganan error pembukaan tautan.
+   * - **Berkaitan dengan**: Tombol "Buka Halaman Midtrans Sandbox" pada mode `Platform.OS === 'web'`.
+   */
   const handleOpenExternal = useCallback(async () => {
     if (!checkoutData?.redirectUrl) return;
     try {

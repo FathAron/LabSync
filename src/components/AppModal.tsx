@@ -24,6 +24,12 @@ interface AppModalProps {
   maxWidth?: number;
 }
 
+/**
+ * Komponen modal responsif yang dapat tampil sebagai bottom sheet pada layar sempit atau dialog terpusat.
+ * - **Tugas**: Merender `Modal` dengan backdrop interaktif, header (judul, deskripsi, tombol tutup), area konten `ScrollView`, dan `footer` opsional.
+ * - **Mengurus**: Perhitungan dimensi layar melalui `useWindowDimensions()`, penentuan mode `isBottomSheet` dan `panelWidth`, serta event penutupan `onClose`.
+ * - **Berkaitan dengan**: Token tema pada `../styles/theme` (`colors`, `radius`, `spacing`, `theme`), `@expo/vector-icons` (`Ionicons`), dan fitur dialog/form di berbagai screen.
+ */
 const AppModal = ({
   visible,
   onClose,

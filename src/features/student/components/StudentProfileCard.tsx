@@ -4,6 +4,13 @@ import { colors, radius, spacing, theme } from '../../../styles/theme';
 import type { StudentInfo } from '../types';
 import { formatDisplayClass } from '../../../utils/classUtils';
 
+/**
+ * Mengambil maksimal dua huruf inisial dari nama lengkap praktikan.
+ *
+ * - **Tugas**: Mengambil huruf pertama dari kata pertama dan kata terakhir nama, lalu mengubahnya menjadi huruf kapital.
+ * - **Mengurus**: Pengolahan string nama untuk teks avatar; mengembalikan `'?'` jika nama kosong.
+ * - **Berkaitan dengan**: Komponen `StudentProfileCard`.
+ */
 const getInitials = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -12,6 +19,13 @@ const getInitials = (name: string): string => {
   return (first + last).toUpperCase();
 };
 
+/**
+ * Kartu ringkas yang menampilkan avatar inisial, nama, NIM, dan kelas praktikan.
+ *
+ * - **Tugas**: Merender profil singkat praktikan di bagian header atau ringkasan layar mahasiswa.
+ * - **Mengurus**: Data `student` (`StudentInfo`) ke dalam tampilan kartu profil.
+ * - **Berkaitan dengan**: Helper `getInitials`, `formatDisplayClass` dari `classUtils`, dan tipe `StudentInfo`.
+ */
 export const StudentProfileCard = ({ student }: { student: StudentInfo }) => (
   <View style={styles.card}>
     <View style={styles.avatar}>

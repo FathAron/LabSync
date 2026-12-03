@@ -6,6 +6,12 @@ import { AssistantQrSessionView } from '../../../src/features/attendance/compone
 import EmptyState from '../../../src/components/EmptyState';
 import { colors } from '../../../src/styles/theme';
 
+/**
+ * Komponen rute dinamis untuk menampilkan halaman QR Code presensi sesi praktikum bagi asisten.
+ * - Tugas: Mengambil parameter `sessionId`, menampilkan `EmptyState` jika kosong, atau merender `AssistantQrSessionView`.
+ * - Mengurus: Parameter rute `sessionId`, area aman (`SafeAreaView`), dan aksi navigasi kembali.
+ * - Berkaitan dengan: `AssistantQrSessionView`, `EmptyState`, dan `expo-router` (`useLocalSearchParams`, `useRouter`).
+ */
 export default function AssistantQrSessionRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ sessionId?: string | string[] }>();
