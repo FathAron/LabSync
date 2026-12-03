@@ -24,6 +24,12 @@ interface QrAttendanceConfirmSheetProps {
   onCancel: () => void;
 }
 
+/**
+ * Pembungkus modal/bottom-sheet konfirmasi presensi setelah QR atau kode manual terverifikasi.
+ * - Tugas: Mengontrol visibilitas modal dan me-reset state internal saat sesi/metode verifikasi berubah.
+ * - Mengurus: Siklus render `QrAttendanceConfirmSheetBody` berdasarkan prop `visible` dan `verified`.
+ * - Berkaitan dengan: `QrAttendanceConfirmSheetBody` dan layar scan/input presensi mahasiswa.
+ */
 export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> = ({
   visible,
   verified,
@@ -45,6 +51,12 @@ export const QrAttendanceConfirmSheet: React.FC<QrAttendanceConfirmSheetProps> =
   );
 };
 
+/**
+ * Isi modal/bottom-sheet konfirmasi presensi praktikan.
+ * - Tugas: Menampilkan detail sesi, identitas praktikan, status geofencing GPS, info keterlambatan/izin, input catatan opsional, dan tombol konfirmasi.
+ * - Mengurus: State `notes`, tata letak responsif (bottom sheet pada layar sempit / dialog pada layar lebar), serta aksi `onConfirm` dan `onCancel`.
+ * - Berkaitan dengan: `QrAttendanceConfirmSheet`, `StatusBadge`, dan tipe `AttendanceVerifyResult`.
+ */
 const QrAttendanceConfirmSheetBody: React.FC<
   Omit<QrAttendanceConfirmSheetProps, 'verified'> & { verified: AttendanceVerifyResult }
 > = ({

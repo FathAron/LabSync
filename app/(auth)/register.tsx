@@ -19,6 +19,12 @@ import { normalizeMainClass } from '../../src/utils/classUtils';
 
 const CLASS_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 
+/**
+ * Komponen layar pendaftaran akun baru untuk praktikan maupun asisten.
+ * - Tugas: Menyediakan form pemilihan peran, sub-peran asisten, identitas praktikum, kelas, serta kata sandi.
+ * - Mengurus: State `role`, `assistantSubRole`, `assignedClasses`, `name`, `email`, `nim`, `className`, `password`, `showPassword`, `errorMsg`, dan `submitting`.
+ * - Berkaitan dengan: `useApp` (`register`), `normalizeMainClass` (`classUtils`), `expo-router`, dan rute `/(auth)/login` serta `/(auth)/welcome`.
+ */
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -36,6 +42,12 @@ export default function RegisterScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  /**
+   * Memvalidasi seluruh input pendaftaran dan mengirim data registrasi akun baru.
+   * - Tugas: Memeriksa kelengkapan data sesuai peran (`student` atau `assistant`), menormalisasi kelas, lalu memanggil `register`.
+   * - Mengurus: State `errorMsg` dan `submitting` selama permintaan pendaftaran diproses.
+   * - Berkaitan dengan: `register` dari `AppContext` dan `normalizeMainClass` dari `src/utils/classUtils`.
+   */
   const handleRegister = async () => {
     setErrorMsg(null);
 

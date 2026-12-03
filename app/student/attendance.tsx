@@ -35,6 +35,12 @@ import type {
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../../src/styles/theme';
 import { formatDisplayClass } from '../../src/utils/classUtils';
 
+/**
+ * Layar presensi manual 6 digit untuk praktikan dengan validasi lokasi geofence.
+ * - Tugas: Menampilkan form kode presensi 6 digit, status geofence, sheet konfirmasi, dan hasil presensi.
+ * - Mengurus: State kode manual, status verifikasi/submit, geofenceIssue, verifiedChallenge, serta submitResult.
+ * - Berkaitan dengan: useStudentModule, useApp, attendanceQrService, locationService, dan layar /student/scanner.
+ */
 export default function StudentManualAttendanceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -75,6 +81,12 @@ export default function StudentManualAttendanceScreen() {
 
   const isCodeComplete = manualCode.replace(/\D/g, '').length === 6;
 
+  /**
+   * Memvalidasi kode presensi 6 digit sekaligus memeriksa lokasi GPS terhadap geofence lab.
+   * - Tugas: Mengambil lokasi GPS terbaru dan memverifikasi kode manual ke backend sebelum konfirmasi akhir.
+   * - Mengurus: State errorText, verifying, retryingGeofence, geofenceIssue, dan verifiedChallenge.
+   * - Berkaitan dengan: getVerifiedAttendanceLocation, verifyStudentAttendanceChallenge, dan GeofenceStatusCard.
+   */
   const verifyCodeWithGeofence = async (isRetry = false) => {
     const clean = manualCode.replace(/\D/g, '');
     if (clean.length !== 6) {
@@ -134,6 +146,12 @@ export default function StudentManualAttendanceScreen() {
     }
   };
 
+  /**
+   * Mengirimkan data presensi kode manual yang telah terverifikasi beserta catatan praktikan.
+   * - Tugas: Mengambil ulang koordinat GPS segar lalu mengeksekusi submit presensi ke server.
+   * - Mengurus: State submitting, verifiedChallenge, geofenceIssue, errorText, submitResult, serta toast notifikasi.
+   * - Berkaitan dengan: getVerifiedAttendanceLocation, submitStudentAttendanceChallenge, dan QrAttendanceConfirmSheet.
+   */
   const handleConfirmSubmit = async (notes: string) => {
     if (!verifiedChallenge || submitting) return;
     setSubmitting(true);

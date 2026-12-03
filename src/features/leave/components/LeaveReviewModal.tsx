@@ -33,6 +33,12 @@ interface LeaveReviewModalProps {
   ) => Promise<ApiResponse<void>>;
 }
 
+/**
+ * Modal pemeriksaan dan verifikasi pengajuan izin praktikan oleh asisten.
+ * - Tugas: Menampilkan identitas mahasiswa, sesi, alasan, dokumen pendukung, hasil klasifikasi AI, serta form keputusan setuju/tolak.
+ * - Mengurus: State `reviewNotes`, `errorMessage`, tata letak responsif modal/bottom-sheet, dan pembukaan tautan lampiran.
+ * - Berkaitan dengan: `AssistantLeaveSection`, `resolveLeaveAttachmentUrl` di `storageService`, dan `StatusBadge`.
+ */
 const LeaveReviewModal = ({
   visible,
   request,
@@ -46,6 +52,12 @@ const LeaveReviewModal = ({
   const [reviewNotes, setReviewNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
+  /**
+   * Menutup modal pemeriksaan izin dan mengosongkan catatan serta pesan error.
+   * - Tugas: Mereset state `reviewNotes` dan `errorMessage` sebelum memanggil `onClose` (kecuali saat sedang `submitting`).
+   * - Mengurus: State lokal modal dan callback penutupan dari parent.
+   * - Berkaitan dengan: Tombol tutup dan backdrop `LeaveReviewModal`.
+   */
   const handleClose = () => {
     if (submitting) return;
     setReviewNotes('');
@@ -55,6 +67,12 @@ const LeaveReviewModal = ({
 
   if (!request) return null;
 
+  /**
+   * Mengirimkan keputusan verifikasi izin (`APPROVED` atau `REJECTED`) beserta catatan asisten.
+   * - Tugas: Memanggil `onReview` dan menutup modal jika berhasil, atau menampilkan pesan error jika gagal.
+   * - Mengurus: State `errorMessage` dan pemanggilan `handleClose`.
+   * - Berkaitan dengan: Tombol "Setujui Izin" dan "Tolak Izin" pada `LeaveReviewModal`.
+   */
   const handleReview = async (decision: 'APPROVED' | 'REJECTED') => {
     setErrorMessage('');
 

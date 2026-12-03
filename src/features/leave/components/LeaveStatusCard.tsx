@@ -34,6 +34,12 @@ const STATUS_CONFIG = {
   },
 };
 
+/**
+ * Memformat string tanggal ISO menjadi format tanggal dan waktu lokal Indonesia.
+ * - Tugas: Mengonversi waktu pengajuan atau waktu verifikasi izin menjadi string `id-ID` yang mudah dibaca.
+ * - Mengurus: Validasi objek `Date` dan pemformatan tanggal/jam.
+ * - Berkaitan dengan: Komponen `LeaveStatusCard`.
+ */
 const formatDate = (value: string): string => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -47,6 +53,12 @@ const formatDate = (value: string): string => {
   });
 };
 
+/**
+ * Kartu status pengajuan izin untuk ditampilkan pada halaman riwayat izin mahasiswa.
+ * - Tugas: Menampilkan informasi sesi, badge status izin, alasan, lampiran pendukung, analisis AI, dan keputusan pemeriksaan asisten.
+ * - Mengurus: Tampilan visual berbasis `STATUS_CONFIG` serta aksi membuka tautan dokumen lampiran via `Linking`.
+ * - Berkaitan dengan: `resolveLeaveAttachmentUrl` di `storageService`, `formatDisplayClass`, dan layar izin mahasiswa.
+ */
 const LeaveStatusCard: React.FC<LeaveStatusCardProps> = ({ request }) => {
   const status = STATUS_CONFIG[request.status] ?? STATUS_CONFIG.PENDING;
 

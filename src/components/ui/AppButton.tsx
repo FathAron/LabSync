@@ -88,6 +88,12 @@ const SIZE_MAP: Record<
   lg: { minHeight: 52, px: spacing.xl, py: 12, fontSize: 15, iconSize: 19 },
 };
 
+/**
+ * Komponen tombol serbaguna dengan dukungan varian warna, ukuran, ikon, dan status loading.
+ * - **Tugas**: Merender tombol interaktif (`Pressable`) lengkap dengan indikator aktivitas saat `loading`, ikon opsional di kiri/kanan, serta dukungan aksesibilitas.
+ * - **Mengurus**: Tampilan UI tombol berdasarkan peta `VARIANT_MAP` dan `SIZE_MAP`, status nonaktif (`disabled`/`loading`), serta penanganan event `onPress`.
+ * - **Berkaitan dengan**: Token tema pada `../../styles/theme` (`colors`, `radius`, `spacing`, `shadows`), `@expo/vector-icons` (`Ionicons`), serta berbagai screen dan modal aplikasi.
+ */
 export const AppButton: React.FC<AppButtonProps> = ({
   label,
   onPress,

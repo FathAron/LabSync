@@ -14,6 +14,12 @@ export {
   rewriteLocalhostUrl,
 };
 
+/**
+ * Mengekstrak alamat IP host Metro/Expo Go dari konfigurasi Expo runtime.
+ * - Tugas: Mengambil URI host dari `expoConfig.hostUri` atau `expoGoConfig.debuggerHost` lalu mengekstrak host LAN-nya.
+ * - Mengurus: Data konfigurasi host Expo/Metro pada lingkungan non-web.
+ * - Berkaitan dengan: `extractLanHostFromUri` di `./urlRewrite` dan `expo-constants`.
+ */
 const extractMetroHostIp = (): string => {
   const hostUri =
     Constants.expoConfig?.hostUri ||
@@ -24,6 +30,12 @@ const extractMetroHostIp = (): string => {
   return extractLanHostFromUri(hostUri);
 };
 
+/**
+ * Mengambil hostname dari URL browser saat aplikasi berjalan di platform web.
+ * - Tugas: Membaca `window.location.hostname` secara aman ketika `Platform.OS === 'web'`.
+ * - Mengurus: Informasi hostname DOM browser dan penanganan fallback jika `window` tidak tersedia.
+ * - Berkaitan dengan: `Platform` dari `react-native` serta `resolveBackendBaseUrl` dan `resolveBackendBaseUrlCandidates`.
+ */
 const extractWebHostname = (): string => {
   if (Platform.OS !== 'web') return '';
   try {
@@ -38,6 +50,9 @@ const extractWebHostname = (): string => {
 
 /**
  * Menyelaraskan URL backend lokal agar tetap dapat dijangkau dari Expo Go, Development Build, maupun Web browser.
+ * - Tugas: Menentukan URL dasar backend aktif dengan menulis ulang `localhost`/IP lama ke host LAN Metro atau hostname web.
+ * - Mengurus: Konfigurasi URL endpoint backend berdasarkan platform (`web` vs native) dan input URL preferensi/fallback.
+ * - Berkaitan dengan: `rewriteLocalhostUrl` di `./urlRewrite`, `extractMetroHostIp`, `extractWebHostname`, serta service API backend.
  */
 export const resolveBackendBaseUrl = (
   preferredRaw?: string,
@@ -52,6 +67,9 @@ export const resolveBackendBaseUrl = (
 
 /**
  * Mengembalikan daftar kandidat URL backend untuk fallback koneksi bila IP LAN berubah.
+ * - Tugas: Menyusun daftar berurutan kandidat URL backend yang dapat dicoba untuk koneksi.
+ * - Mengurus: Resolusi URL utama dan alternatif berdasarkan host Metro/web serta URL mentah yang diberikan.
+ * - Berkaitan dengan: `buildBackendUrlCandidates` di `./urlRewrite`, `extractMetroHostIp`, `extractWebHostname`, dan mekanisme retry API.
  */
 export const resolveBackendBaseUrlCandidates = (
   preferredRaw?: string,

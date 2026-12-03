@@ -15,6 +15,12 @@ interface AttendanceResultViewProps {
   onGoPayments?: () => void;
 }
 
+/**
+ * Tampilan bukti hasil presensi praktikan setelah submit berhasil.
+ * - Tugas: Menampilkan status ketepatan waktu/izin, detail sesi, validasi geofence GPS, info denda (jika terlambat), dan tombol navigasi lanjutan.
+ * - Mengurus: UI struk presensi dari data `AttendanceSubmitResult` serta umpan balik haptik saat layar tampil.
+ * - Berkaitan dengan: `triggerHapticNotification`, `StatusBadge`, `SuccessCheckmark`, dan alur submit presensi di layar `attendance`.
+ */
 export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
   result,
   onGoDashboard,
@@ -135,6 +141,12 @@ export const AttendanceResultView: React.FC<AttendanceResultViewProps> = ({
   );
 };
 
+/**
+ * Baris pasangan label-nilai pada rincian bukti presensi.
+ * - Tugas: Merender satu baris informasi presensi dengan perataan kiri untuk label dan kanan untuk nilai.
+ * - Mengurus: Tata letak fleksibel antara teks label dan teks nilai.
+ * - Berkaitan dengan: Daftar rincian di dalam `AttendanceResultView`.
+ */
 const DetailRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <View style={styles.detailRow}>
     <Text style={styles.detailLabel}>{label}</Text>

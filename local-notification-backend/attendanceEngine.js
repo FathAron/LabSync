@@ -17,7 +17,19 @@ const MAX_LOCATION_AGE_MS = 120_000;
 const MAX_LOCATION_FUTURE_SKEW_MS = 60_000;
 const EARTH_RADIUS_METERS = 6371000;
 
+/**
+ * Kelas error khusus domain presensi yang membawa HTTP status code, kode error, dan data tambahan.
+ * - Tugas: Membungkus pesan error presensi beserta `statusCode`, `code`, dan `extra` untuk respons API yang terstruktur.
+ * - Mengurus: Representasi error terstandar di seluruh engine dan server presensi.
+ * - Berkaitan dengan: `attendanceEngine.js` dan `createAttendanceRequestHandler` di `attendanceServer.js`.
+ */
 class AttendanceEngineError extends Error {
+  /**
+   * Membuat instance `AttendanceEngineError`.
+   * - Tugas: Menginisialisasi properti `name`, `statusCode`, `code`, dan `extra`.
+   * - Mengurus: Payload metadata error HTTP.
+   * - Berkaitan dengan: `AttendanceEngineError`.
+   */
   constructor(statusCode, code, message, extra = {}) {
     super(message);
     this.name = 'AttendanceEngineError';
@@ -27,8 +39,20 @@ class AttendanceEngineError extends Error {
   }
 }
 
+/**
+ * Menormalkan nilai input menjadi string huruf kecil tanpa spasi di tepi.
+ * - Tugas: Mengonversi nilai menjadi string trim lowercase secara aman.
+ * - Mengurus: Perbandingan role atau path string.
+ * - Berkaitan dengan: `parseQrPayload`, `resolveAssistantAuthorization`, dan `resolveStudentEligibility`.
+ */
 const normalizeLower = (value) => String(value ?? '').trim().toLowerCase();
 
+/**
+ * Menormalkan kode atau nama kelas ke format standar huruf kapital.
+ * - Tugas: Menghapus prefiks "KELAS " serta menyeragamkan format huruf tunggal (A-F), `IF-xx-x`, atau `LAB.`.
+ * - Mengurus: String identitas kelas mahasiswa atau sesi.
+ * - Berkaitan dengan: `isClassMatching`, `resolveAssistantAuthorization`, dan `notificationLogic.js`.
+ */
 const normalizeClassCode = (input) => {
   if (typeof input !== 'string') return '';
   let trimmed = input.trim().toUpperCase();
@@ -40,6 +64,12 @@ const normalizeClassCode = (input) => {
   return trimmed;
 };
 
+/**
+ * Memeriksa kecocokan antara kelas praktikan dan kelas target sesi.
+ * - Tugas: Menormalkan kedua kode kelas menggunakan `normalizeClassCode` lalu membandingkannya.
+ * - Mengurus: Validasi kesesuaian kelas mahasiswa dengan sesi praktikum.
+ * - Berkaitan dengan: `normalizeClassCode` dan `resolveStudentEligibility`.
+ */
 const isClassMatching = (studentClass, sessionClass) => {
   const normStudent = normalizeClassCode(studentClass);
   const normSession = normalizeClassCode(sessionClass);
@@ -47,6 +77,12 @@ const isClassMatching = (studentClass, sessionClass) => {
   return normStudent === normSession;
 };
 
+/**
+ * Memformat epoch milidetik menjadi string waktu `HH:MM WIB`.
+ * - Tugas: Menggeser waktu ke zona UTC+7 dan memformat jam serta menit dengan padding nol.
+ * - Mengurus: Representasi waktu tampilan WIB pada catatan sesi dan presensi.
+ * - Berkaitan dengan: `createOrRefreshChallenge`, `closeSessionWithChallenge`, `verifyAttendanceChallenge`, dan `submitAttendance`.
+ */
 const formatWibTime = (ms) => {
   const wibDate = new Date(ms + 7 * 60 * 60 * 1000);
   const hours = String(wibDate.getUTCHours()).padStart(2, '0');
@@ -54,6 +90,12 @@ const formatWibTime = (ms) => {
   return `${hours}:${minutes} WIB`;
 };
 
+/**
+ * Membandingkan dua string token/kode secara aman terhadap timing attack.
+ * - Tugas: Mengonversi kedua string ke Buffer UTF-8 dan membandingkannya dengan `crypto.timingSafeEqual`.
+ * - Mengurus: Verifikasi `qrToken` dan `manualCode`.
+ * - Berkaitan dengan: `resolveTargetChallengeAndValidate` di `attendanceEngine.js`.
+ */
 const timingSafeMatch = (expected, actual) => {
   if (typeof expected !== 'string' || typeof actual !== 'string') return false;
   if (!expected || !actual) return false;
@@ -63,8 +105,20 @@ const timingSafeMatch = (expected, actual) => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
+/**
+ * Menghasilkan token QR acak yang aman secara kriptografis.
+ * - Tugas: Membuat 24 byte acak dalam encoding `base64url`.
+ * - Mengurus: Token dinamis untuk QR presensi.
+ * - Berkaitan dengan: `createOrRefreshChallenge` dan `buildQrPayload`.
+ */
 const generateQrToken = () => crypto.randomBytes(24).toString('base64url');
 
+/**
+ * Menghasilkan kode presensi manual 6 digit yang tidak bentrok dengan sesi aktif lain.
+ * - Tugas: Memilih angka acak 100000–999999 hingga 25 percobaan agar unik terhadap `excludedCodes`.
+ * - Mengurus: Pembuatan `manualCode` unik per sesi aktif.
+ * - Berkaitan dengan: `createOrRefreshChallenge` di `attendanceEngine.js`.
+ */
 const generateManualCode = (excludedCodes = new Set()) => {
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const candidate = String(crypto.randomInt(100000, 1000000));
@@ -75,9 +129,21 @@ const generateManualCode = (excludedCodes = new Set()) => {
   return String(crypto.randomInt(100000, 1000000));
 };
 
+/**
+ * Membentuk string payload URI custom scheme untuk QR Code presensi LabSync.
+ * - Tugas: Menggabungkan `sessionId` dan `qrToken` ke format `labsync://attendance?v=2&s=...&t=...`.
+ * - Mengurus: Format payload QR Code yang dipindai aplikasi mobile.
+ * - Berkaitan dengan: `formatChallengePayload` dan `parseQrPayload`.
+ */
 const buildQrPayload = (sessionId, qrToken) =>
   `labsync://attendance?v=2&s=${encodeURIComponent(sessionId)}&t=${encodeURIComponent(qrToken)}`;
 
+/**
+ * Mem-parsing string hasil pemindaian QR Code presensi (format URI custom scheme atau JSON).
+ * - Tugas: Mengekstrak `sessionId` dan `qrToken` yang valid dari input QR, atau mengembalikan `null` jika tidak valid.
+ * - Mengurus: Validasi format dan panjang payload QR.
+ * - Berkaitan dengan: `buildQrPayload` dan `resolveTargetChallengeAndValidate`.
+ */
 const parseQrPayload = (rawInput) => {
   if (typeof rawInput !== 'string') return null;
   const trimmed = rawInput.trim();
@@ -117,6 +183,12 @@ const parseQrPayload = (rawInput) => {
   return null;
 };
 
+/**
+ * Menormalkan input kode manual presensi dan memastikan terdiri dari tepat 6 digit angka.
+ * - Tugas: Menghapus spasi atau tanda hubung lalu memvalidasi pola `/^\d{6}$/`.
+ * - Mengurus: Sanitasi input kode presensi manual dari praktikan.
+ * - Berkaitan dengan: `resolveTargetChallengeAndValidate` di `attendanceEngine.js`.
+ */
 const normalizeManualCode = (rawCode) => {
   if (typeof rawCode !== 'string' && typeof rawCode !== 'number') return null;
   const cleaned = String(rawCode).replace(/[\s-]+/g, '').trim();
@@ -124,12 +196,24 @@ const normalizeManualCode = (rawCode) => {
   return cleaned;
 };
 
+/**
+ * Membuat rate limiter berbasis sliding window di memori untuk membatasi percobaan presensi gagal.
+ * - Tugas: Menyediakan metode `assertAllowed`, `recordFailure`, dan `reset` per key (UID/IP).
+ * - Mengurus: State percobaan gagal sementara di `Map` memori.
+ * - Berkaitan dengan: `resolveTargetChallengeAndValidate` dan `createAttendanceRequestHandler` (`attendanceServer.js`).
+ */
 const createRateLimiter = ({
   maxAttempts = MAX_INVALID_ATTEMPTS,
   windowMs = ATTEMPT_WINDOW_MS,
 } = {}) => {
   const buckets = new Map();
 
+  /**
+   * Membersihkan catatan timestamp percobaan yang sudah melewati jendela waktu `windowMs`.
+   * - Tugas: Memfilter entry aktif untuk `key` dan menghapus bucket jika kosong.
+   * - Mengurus: Kebersihan memori `buckets` rate limiter.
+   * - Berkaitan dengan: `assertAllowed` dan `recordFailure` di `createRateLimiter`.
+   */
   const pruneKey = (key, nowMs) => {
     const entries = buckets.get(key) || [];
     const active = entries.filter((ts) => nowMs - ts < windowMs);
@@ -142,6 +226,12 @@ const createRateLimiter = ({
   };
 
   return {
+    /**
+     * Memastikan key belum melebihi batas maksimal percobaan gagal dalam jendela waktu aktif.
+     * - Tugas: Melempar `AttendanceEngineError` (429 RATE_LIMITED) beserta `retryAfterSeconds` jika batas tercapai.
+     * - Mengurus: Penegakan batas percobaan per akun/IP.
+     * - Berkaitan dengan: `resolveTargetChallengeAndValidate`.
+     */
     assertAllowed(key, nowMs = Date.now()) {
       const active = pruneKey(key, nowMs);
       if (active.length >= maxAttempts) {
@@ -155,18 +245,36 @@ const createRateLimiter = ({
         );
       }
     },
+    /**
+     * Mencatat satu percobaan gagal untuk `key` dan mengembalikan sisa percobaan yang tersedia.
+     * - Tugas: Menambahkan timestamp kegagalan ke bucket lalu menghitung sisa kuota percobaan.
+     * - Mengurus: Riwayat kegagalan per key di `buckets`.
+     * - Berkaitan dengan: `resolveTargetChallengeAndValidate`.
+     */
     recordFailure(key, nowMs = Date.now()) {
       const active = pruneKey(key, nowMs);
       active.push(nowMs);
       buckets.set(key, active);
       return Math.max(0, maxAttempts - active.length);
     },
+    /**
+     * Menghapus catatan percobaan gagal untuk `key` setelah verifikasi berhasil.
+     * - Tugas: Menghapus entry `key` dari `buckets`.
+     * - Mengurus: Reset status rate limit pengguna.
+     * - Berkaitan dengan: `resolveTargetChallengeAndValidate`.
+     */
     reset(key) {
       buckets.delete(key);
     },
   };
 };
 
+/**
+ * Memeriksa apakah pengguna berwenang mengelola presensi sesi sebagai asisten.
+ * - Tugas: Memverifikasi role `assistant` (aslab, asisten sesi, asisten laboratorium, atau asisten kelas terkait).
+ * - Mengurus: Otorisasi akses asisten terhadap `sessions` dan `laboratories`.
+ * - Berkaitan dengan: `createOrRefreshChallenge`, `getChallengeStatus`, `closeAttendanceWindow`, dan `closeSessionWithChallenge`.
+ */
 const resolveAssistantAuthorization = (uid, userData, sessionData, laboratoryData) => {
   if (!userData || normalizeLower(userData.role) !== 'assistant') {
     return false;
@@ -213,6 +321,12 @@ const resolveAssistantAuthorization = (uid, userData, sessionData, laboratoryDat
   return sessionClassCandidates.some((cls) => userAssignedClasses.includes(cls));
 };
 
+/**
+ * Memeriksa apakah praktikan memenuhi syarat untuk mengikuti presensi pada sesi tertentu.
+ * - Tugas: Memverifikasi role `student`/`praktikan` serta keanggotaan pada laboratorium, kelas, atau kode kelas target sesi.
+ * - Mengurus: Otorisasi kelayakan praktikan terhadap sesi praktikum.
+ * - Berkaitan dengan: `verifyAttendanceChallenge` dan `submitAttendance`.
+ */
 const resolveStudentEligibility = (uid, userData, sessionData, laboratoryData, classData) => {
   if (!userData) return false;
   const role = normalizeLower(userData.role);
@@ -258,6 +372,12 @@ const resolveStudentEligibility = (uid, userData, sessionData, laboratoryData, c
   );
 };
 
+/**
+ * Menentukan kebijakan grace period dan nominal denda yang berlaku untuk suatu sesi.
+ * - Tugas: Mengambil `gracePeriodMinutes` dan `fineAmount` dengan prioritas dari `sessionData`, lalu `labData`, lalu nilai default.
+ * - Mengurus: Konfigurasi aturan keterlambatan dan denda sesi.
+ * - Berkaitan dengan: `sanitizeSessionSummary`, `verifyAttendanceChallenge`, `submitAttendance`, dan `lateDetectionEngine.js`.
+ */
 const resolveEffectivePolicy = (sessionData, labData) => {
   const gracePeriodMinutes =
     typeof sessionData?.gracePeriodMinutes === 'number' &&
@@ -286,6 +406,12 @@ const resolveEffectivePolicy = (sessionData, labData) => {
   return { gracePeriodMinutes, fineAmount };
 };
 
+/**
+ * Menyusun ringkasan data sesi praktikum yang aman untuk dikirim ke klien.
+ * - Tugas: Menormalkan field metadata sesi, nama laboratorium, status, waktu buka/tutup, dan `gracePeriodMinutes`.
+ * - Mengurus: Format objek `session` pada respons API presensi.
+ * - Berkaitan dengan: `formatChallengePayload`, `getChallengeStatus`, `closeAttendanceWindow`, `verifyAttendanceChallenge`, dan `submitAttendance`.
+ */
 const sanitizeSessionSummary = (sessionId, sessionData, labData) => ({
   id: sessionId,
   courseName: String(sessionData.courseName || 'Praktikum'),
@@ -313,6 +439,12 @@ const sanitizeSessionSummary = (sessionId, sessionData, labData) => ({
   gracePeriodMinutes: resolveEffectivePolicy(sessionData, labData).gracePeriodMinutes,
 });
 
+/**
+ * Memastikan sesi praktikum sedang dalam status `ACTIVE` dan presensi dalam keadaan terbuka.
+ * - Tugas: Melempar `AttendanceEngineError` (409) jika sesi `CLOSED`, belum `ACTIVE`, atau `attendanceOpen !== true`.
+ * - Mengurus: Validasi state sesi sebelum verifikasi atau submit presensi.
+ * - Berkaitan dengan: `verifyAttendanceChallenge` dan `submitAttendance`.
+ */
 const assertSessionAllowsAttendance = (sessionData) => {
   const status = String(sessionData?.status || 'PENDING').toUpperCase();
   if (status === 'CLOSED') {
@@ -338,6 +470,12 @@ const assertSessionAllowsAttendance = (sessionData) => {
   }
 };
 
+/**
+ * Memformat payload challenge QR dan kode manual beserta sisa TTL dan ringkasan monitoring.
+ * - Tugas: Menghitung sisa detik kedaluwarsa QR/kode manual serta membungkus data challenge dan sesi untuk UI asisten.
+ * - Mengurus: Struktur respons API challenge presensi.
+ * - Berkaitan dengan: `createOrRefreshChallenge` dan `getChallengeStatus`.
+ */
 const formatChallengePayload = ({
   sessionId,
   challenge,
@@ -364,6 +502,12 @@ const formatChallengePayload = ({
   monitoring,
 });
 
+/**
+ * Membangun ringkasan statistik kehadiran dan daftar hadir terbaru untuk satu sesi praktikum.
+ * - Tugas: Mengambil data `attendance` dan `leaveRequests` (`APPROVED`) dari Firestore lalu menghitung jumlah tepat waktu, terlambat, izin, dan tidak hadir.
+ * - Mengurus: Pembacaan koleksi Firestore `attendance` dan `leaveRequests`.
+ * - Berkaitan dengan: `createOrRefreshChallenge`, `getChallengeStatus`, `closeAttendanceWindow`, dan `submitAttendance`.
+ */
 const buildMonitoringSummary = async ({ db, sessionId, sessionData }) => {
   const [attendanceSnap, leaveSnap] = await Promise.all([
     db.collection('attendance').where('sessionId', '==', sessionId).get(),
@@ -430,6 +574,12 @@ const buildMonitoringSummary = async ({ db, sessionId, sessionData }) => {
   };
 };
 
+/**
+ * Membuat baru atau merotasi challenge QR Code dan kode manual 6 digit untuk sesi praktikum.
+ * - Tugas: Memvalidasi otorisasi asisten, mengaktifkan sesi/presensi bila diminta, merotasi `qrToken` (dengan grace overlap opsional) dan `manualCode` unik di transaksi Firestore.
+ * - Mengurus: Koleksi Firestore `attendanceChallenges`, `sessions`, `users`, dan `laboratories`.
+ * - Berkaitan dengan: Endpoint `GET/POST /api/attendance/challenge` di `attendanceServer.js` dan layar QR asisten.
+ */
 const createOrRefreshChallenge = async ({
   db,
   uid,
@@ -633,6 +783,12 @@ const createOrRefreshChallenge = async ({
   });
 };
 
+/**
+ * Mengambil status challenge presensi dan ringkasan monitoring sesi terkini untuk asisten.
+ * - Tugas: Memvalidasi otorisasi asisten, membaca dokumen sesi dan challenge, lalu mengembalikan payload challenge aktif atau status tertutup.
+ * - Mengurus: Pembacaan koleksi Firestore `users`, `sessions`, `attendanceChallenges`, dan `laboratories`.
+ * - Berkaitan dengan: Endpoint `GET /api/attendance/challenge/:sessionId` di `attendanceServer.js`.
+ */
 const getChallengeStatus = async ({
   db,
   uid,
@@ -708,6 +864,12 @@ const getChallengeStatus = async ({
   };
 };
 
+/**
+ * Menutup sementara jendela presensi sesi tanpa menutup keseluruhan sesi praktikum.
+ * - Tugas: Mengatur `attendanceOpen: false` pada `sessions` dan menjeda (`PAUSED`) serta mengkedaluwarsakan token pada `attendanceChallenges`.
+ * - Mengurus: Transaksi Firestore pada koleksi `sessions` dan `attendanceChallenges`.
+ * - Berkaitan dengan: Endpoint `POST /api/attendance/challenge/close` di `attendanceServer.js`.
+ */
 const closeAttendanceWindow = async ({
   db,
   uid,
@@ -799,6 +961,12 @@ const closeAttendanceWindow = async ({
   };
 };
 
+/**
+ * Menutup sesi praktikum secara permanen beserta challenge presensinya.
+ * - Tugas: Mengubah status `sessions` dan `attendanceChallenges` menjadi `CLOSED` serta menghentikan seluruh token/kode aktif.
+ * - Mengurus: Transaksi Firestore pada koleksi `sessions` dan `attendanceChallenges`.
+ * - Berkaitan dengan: Endpoint `POST /api/attendance/session/close` di `attendanceServer.js`.
+ */
 const closeSessionWithChallenge = async ({
   db,
   uid,
@@ -885,6 +1053,12 @@ const closeSessionWithChallenge = async ({
   };
 };
 
+/**
+ * Menemukan challenge presensi target dan memvalidasi kredensial QR Code atau kode manual 6 digit.
+ * - Tugas: Memeriksa rate limit, mem-parsing QR atau kode manual, mengambil dokumen `attendanceChallenges`, memeriksa intent terverifikasi bila diizinkan, serta memverifikasi token/kode dan masa berlakunya.
+ * - Mengurus: Pembacaan koleksi `attendanceChallenges` dan subkoleksi `verifiedStudents`, serta state `rateLimiter`.
+ * - Berkaitan dengan: `verifyAttendanceChallenge` dan `submitAttendance` di `attendanceEngine.js`.
+ */
 const resolveTargetChallengeAndValidate = async ({
   db,
   rateLimiter,
@@ -902,12 +1076,24 @@ const resolveTargetChallengeAndValidate = async ({
   const limitKey = `${uid}:${clientIp || 'unknown'}`;
   const accountLimitKey = `uid:${uid}`;
 
+  /**
+   * Memastikan jumlah percobaan gagal akun dan IP belum melampaui batas rate limiter.
+   * - Tugas: Memanggil `rateLimiter.assertAllowed` untuk key akun dan kombinasi akun+IP.
+   * - Mengurus: Penegakan batas percobaan presensi.
+   * - Berkaitan dengan: `createRateLimiter` dan `resolveTargetChallengeAndValidate`.
+   */
   const assertWithinAttemptLimit = () => {
     if (!rateLimiter) return;
     rateLimiter.assertAllowed(accountLimitKey, nowMs);
     rateLimiter.assertAllowed(limitKey, nowMs);
   };
 
+  /**
+   * Mencatat kegagalan validasi QR/kode ke rate limiter dan mengembalikan sisa percobaan terkecil.
+   * - Tugas: Memanggil `rateLimiter.recordFailure` untuk key akun dan kombinasi akun+IP.
+   * - Mengurus: Pelacakan percobaan gagal pada `rateLimiter`.
+   * - Berkaitan dengan: `createRateLimiter` dan `resolveTargetChallengeAndValidate`.
+   */
   const recordFailedAttempt = () => {
     if (!rateLimiter) return MAX_INVALID_ATTEMPTS;
     const accountRemaining = rateLimiter.recordFailure(accountLimitKey, nowMs);
@@ -1114,6 +1300,12 @@ const resolveTargetChallengeAndValidate = async ({
   };
 };
 
+/**
+ * Memeriksa apakah pasangan koordinat latitude dan longitude valid secara geografis.
+ * - Tugas: Memastikan kedua nilai bertipe angka finite, berada pada rentang [-90, 90] dan [-180, 180], serta bukan titik (0, 0).
+ * - Mengurus: Validasi koordinat GPS perangkat dan laboratorium.
+ * - Berkaitan dengan: `evaluateLaboratoryGeofence` di `attendanceEngine.js`.
+ */
 const hasValidGeoCoordinate = (latitude, longitude) =>
   typeof latitude === 'number' &&
   typeof longitude === 'number' &&
@@ -1123,6 +1315,12 @@ const hasValidGeoCoordinate = (latitude, longitude) =>
   Math.abs(longitude) <= 180 &&
   !(latitude === 0 && longitude === 0);
 
+/**
+ * Menghitung jarak permukaan bumi antara dua titik koordinat menggunakan rumus Haversine.
+ * - Tugas: Mengonversi derajat ke radian dan menghitung jarak dalam satuan meter berdasarkan radius bumi.
+ * - Mengurus: Perhitungan jarak geofencing antara posisi mahasiswa dan laboratorium.
+ * - Berkaitan dengan: `evaluateLaboratoryGeofence` di `attendanceEngine.js`.
+ */
 const calculateHaversineDistanceMeters = (lat1, lng1, lat2, lng2) => {
   const toRad = (deg) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
@@ -1136,6 +1334,12 @@ const calculateHaversineDistanceMeters = (lat1, lng1, lat2, lng2) => {
   return EARTH_RADIUS_METERS * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 };
 
+/**
+ * Mengevaluasi apakah lokasi GPS praktikan valid dan berada di dalam radius geofence laboratorium.
+ * - Tugas: Memeriksa konfigurasi koordinat lab, menolak mock GPS, memvalidasi kesegaran timestamp & akurasi GPS, lalu mengecek jarak Haversine terhadap `radiusMeters`.
+ * - Mengurus: Data lokasi GPS (`location`), metadata geofence laboratorium (`labData`), dan error geofencing.
+ * - Berkaitan dengan: `hasValidGeoCoordinate`, `calculateHaversineDistanceMeters`, `verifyAttendanceChallenge`, dan `submitAttendance`.
+ */
 const evaluateLaboratoryGeofence = ({ labData, sessionData, location, nowMs = Date.now() }) => {
   const laboratoryId = String(labData?.id || sessionData?.laboratoryId || '').trim();
   const laboratoryName = String(
@@ -1280,6 +1484,12 @@ const evaluateLaboratoryGeofence = ({ labData, sessionData, location, nowMs = Da
   };
 };
 
+/**
+ * Memverifikasi kredensial presensi (QR/kode manual), kelayakan praktikan, ketepatan waktu, dan geofence sebelum konfirmasi akhir.
+ * - Tugas: Memvalidasi challenge & sesi, mengecek apakah sudah pernah presensi, memvalidasi geofence GPS, lalu menyimpan intent `verifiedStudents` berjangka 2 menit.
+ * - Mengurus: Pembacaan `users`, `sessions`, `attendance`, `leaveRequests`, `laboratories`, `classes`, serta penulisan `verifiedStudents`.
+ * - Berkaitan dengan: Endpoint `POST /api/attendance/verify` di `attendanceServer.js` dan `submitAttendance`.
+ */
 const verifyAttendanceChallenge = async ({
   db,
   rateLimiter,
@@ -1452,6 +1662,12 @@ const verifyAttendanceChallenge = async ({
   };
 };
 
+/**
+ * Mencatat presensi praktikan secara atomik dan menerbitkan tagihan denda otomatis jika terlambat.
+ * - Tugas: Memvalidasi kredensial/intent, mengecek duplikasi presensi, memverifikasi ulang geofence di server, mengevaluasi keterlambatan, lalu menulis `attendance` dan (jika terlambat) `fineInvoices` dalam transaksi Firestore.
+ * - Mengurus: Transaksi Firestore pada koleksi `attendance`, `fineInvoices`, `sessions`, `attendanceChallenges`, `verifiedStudents`, `leaveRequests`, `laboratories`, dan `classes`.
+ * - Berkaitan dengan: Endpoint `POST /api/attendance/submit` di `attendanceServer.js`, `evaluatePunctuality` (`lateDetectionEngine.js`), dan `buildMonitoringSummary`.
+ */
 const submitAttendance = async ({
   db,
   rateLimiter,

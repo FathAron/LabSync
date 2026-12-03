@@ -1,3 +1,8 @@
+/**
+ * Menghasilkan dokumen HTML lengkap berisi peta interaktif Leaflet/OpenStreetMap beserta jembatan komunikasi ke WebView/iframe.
+ * - **Mengurus**: Markup HTML, gaya CSS pin/tooltip, inisialisasi peta Leaflet, serta skrip global (`updateMapState`, `focusMapPoint`, `fitAllLabs`).
+ * - **Berkaitan dengan**: `LaboratoryMapsView` yang menyuntikkan HTML ini ke `WebView` native maupun `iframe` web.
+ */
 export const buildOsmMapHtml = (
   initialLat: number,
   initialLng: number

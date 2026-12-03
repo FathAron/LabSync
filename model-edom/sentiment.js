@@ -1,3 +1,9 @@
+/**
+ * Membuat fungsi klasifikasi sentimen berbasis model linear TF-IDF murni di JavaScript.
+ * - Tugas: Memvalidasi versi skema dan metode preprocessing model, lalu mengembalikan fungsi `classify(text)`.
+ * - Mengurus: Struktur model sentimen (`vocabulary`, `idf`, `weights`, `bias`, `aliases`, `labels`).
+ * - Berkaitan dengan: Fitur analisis sentimen EDOM (`model-edom/sentiment.js`).
+ */
 // Pure JavaScript inference. No network calls or native dependencies.
 function createSentimentClassifier(model) {
   if (model.schema_version !== 1 || ![
@@ -6,7 +12,19 @@ function createSentimentClassifier(model) {
   ].includes(model.preprocessing)) {
     throw new Error('Unsupported sentiment model format');
   }
+  /**
+   * Mengecek apakah suatu properti dimiliki langsung oleh objek (bukan dari prototype).
+   * - Tugas: Memanggil `Object.prototype.hasOwnProperty.call` secara aman.
+   * - Mengurus: Pengecekan key pada objek kamus `aliases` dan `vocabulary`.
+   * - Berkaitan dengan: Fungsi `classify` di dalam `createSentimentClassifier`.
+   */
   const owns = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  /**
+   * Mengklasifikasikan teks masukan ke dalam label sentimen berdasarkan model yang dimuat.
+   * - Tugas: Melakukan normalisasi teks, tokenisasi unigram/bigram, pembobotan sublinear TF-IDF + L2 norm, lalu menghitung skor linear per kelas.
+   * - Mengurus: Data teks input, vektor fitur `counts`/`values`, dan hasil prediksi (`label`, `status`, `scores`, `scoreType`).
+   * - Berkaitan dengan: `createSentimentClassifier` dan model EDOM.
+   */
   return function classify(text) {
     if (typeof text !== 'string') throw new TypeError('text must be a string');
     const normalized = model.preprocessing.startsWith('unicode_')

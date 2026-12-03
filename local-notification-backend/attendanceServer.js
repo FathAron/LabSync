@@ -26,11 +26,23 @@ const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
   'image/webp',
 ]);
 
+/**
+ * Menentukan nilai header `Access-Control-Allow-Origin` dari environment variable atau wildcard.
+ * - Tugas: Mengembalikan `process.env.CORS_ALLOWED_ORIGIN` jika tersedia, atau `'*'`.
+ * - Mengurus: Konfigurasi CORS untuk endpoint presensi dan lampiran.
+ * - Berkaitan dengan: `sendJson` dan `createAttendanceRequestHandler` di `attendanceServer.js`.
+ */
 const resolveCorsOrigin = () => {
   const configured = String(process.env.CORS_ALLOWED_ORIGIN || '').trim();
   return configured || '*';
 };
 
+/**
+ * Mengirim respons HTTP JSON dengan header CORS dan cache-control `no-store`.
+ * - Tugas: Menulis status code, header standar JSON/CORS, dan payload ter-serialisasi ke `res`.
+ * - Mengurus: Objek respons HTTP (`res`).
+ * - Berkaitan dengan: `resolveCorsOrigin` dan semua handler di `createAttendanceRequestHandler`.
+ */
 const sendJson = (res, statusCode, payload) => {
   const allowOrigin = resolveCorsOrigin();
   res.writeHead(statusCode, {
@@ -44,6 +56,12 @@ const sendJson = (res, statusCode, payload) => {
   res.end(JSON.stringify(payload));
 };
 
+/**
+ * Membaca body request HTTP berformat JSON dengan batas ukuran maksimal tertentu.
+ * - Tugas: Mengumpulkan stream data `req`, membatasi byte masuk, dan mem-parsing payload JSON.
+ * - Mengurus: Stream request HTTP dan validasi error `PAYLOAD_TOO_LARGE` / `INVALID_JSON`.
+ * - Berkaitan dengan: `AttendanceEngineError` dan endpoint POST di `attendanceServer.js`.
+ */
 const readJsonBody = (req, maxBytes = MAX_BODY_BYTES) =>
   new Promise((resolve, reject) => {
     const chunks = [];
@@ -75,6 +93,12 @@ const readJsonBody = (req, maxBytes = MAX_BODY_BYTES) =>
     req.on('error', (error) => reject(error));
   });
 
+/**
+ * Memverifikasi Bearer Firebase ID Token dari header `Authorization`.
+ * - Tugas: Memastikan header Bearer ada, layanan `auth` siap, lalu memanggil `auth.verifyIdToken`.
+ * - Mengurus: Autentikasi pengguna pada endpoint API presensi.
+ * - Berkaitan dengan: Firebase Admin Auth, `AttendanceEngineError`, dan `createAttendanceRequestHandler`.
+ */
 const authenticateBearerToken = async (req, auth) => {
   const header = String(req.headers.authorization || '').trim();
   const match = /^Bearer\s+(.+)$/i.exec(header);
@@ -104,6 +128,12 @@ const authenticateBearerToken = async (req, auth) => {
   }
 };
 
+/**
+ * Mengambil alamat IP klien dari socket atau header `x-forwarded-for` jika `TRUST_PROXY=true`.
+ * - Tugas: Mengekstrak IP asal klien untuk keperluan rate limiting.
+ * - Mengurus: Metadata alamat IP pada objek `req`.
+ * - Berkaitan dengan: `rateLimiter` dan endpoint `verify`/`submit` di `attendanceServer.js`.
+ */
 const getClientIp = (req) => {
   if (String(process.env.TRUST_PROXY || '').toLowerCase() === 'true') {
     const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -112,11 +142,23 @@ const getClientIp = (req) => {
   return req.socket?.remoteAddress || 'unknown';
 };
 
+/**
+ * Memvalidasi format ID file lampiran izin agar hanya menerima karakter hex aman.
+ * - Tugas: Memeriksa apakah `rawId` cocok dengan pola hex 16–48 karakter guna mencegah path traversal.
+ * - Mengurus: Sanitasi parameter `fileId` pada endpoint lampiran.
+ * - Berkaitan dengan: Endpoint GET/DELETE `/api/attendance/leave-attachments/...` di `attendanceServer.js`.
+ */
 const safeFileId = (rawId) => {
   const clean = String(rawId || '').trim();
   return /^[a-f0-9]{16,48}$/.test(clean) ? clean : '';
 };
 
+/**
+ * Membandingkan token akses lampiran secara aman terhadap timing attack.
+ * - Tugas: Menggunakan `crypto.timingSafeEqual` untuk mencocokkan token baca yang diharapkan dan yang diterima.
+ * - Mengurus: Validasi `readToken` lampiran dokumen izin.
+ * - Berkaitan dengan: Endpoint GET `/api/attendance/leave-attachments/file/...` di `attendanceServer.js`.
+ */
 const safeAttachmentTokenMatch = (expected, actual) => {
   if (typeof expected !== 'string' || typeof actual !== 'string' || !expected || !actual) {
     return false;
@@ -126,6 +168,12 @@ const safeAttachmentTokenMatch = (expected, actual) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+/**
+ * Membuat request handler HTTP untuk seluruh endpoint `/api/attendance/*`.
+ * - Tugas: Mengembalikan fungsi async `(req, res)` yang merutekan health check, challenge QR/kode manual, penutupan sesi, verifikasi/submit presensi, serta unggah/hapus/unduh lampiran izin.
+ * - Mengurus: Autentikasi Bearer, pembacaan/penulisan file lokal lampiran, pemanggilan fungsi `attendanceEngine.js`, dan penanganan error terstruktur.
+ * - Berkaitan dengan: `attendanceEngine.js`, `attachAttendanceRoutes`, `createAttendanceHttpServer`, dan `local-notification-backend/index.js`.
+ */
 const createAttendanceRequestHandler = ({
   db,
   auth,
@@ -451,6 +499,12 @@ const createAttendanceRequestHandler = ({
   };
 };
 
+/**
+ * Menempelkan rute `/api/attendance/*` ke instance `http.Server` yang sudah ada (mis. paymentServer).
+ * - Tugas: Menyimpan listener `request` yang ada, menggantinya dengan router yang memprioritaskan `/api/attendance`, lalu meneruskan rute lain ke listener lama.
+ * - Mengurus: Event listener `request` pada `httpServer`.
+ * - Berkaitan dengan: `createAttendanceRequestHandler` dan `start()` di `local-notification-backend/index.js`.
+ */
 const attachAttendanceRoutes = (httpServer, deps) => {
   const attendanceHandler = createAttendanceRequestHandler(deps);
   const existingListeners = httpServer.listeners('request').slice();
@@ -470,6 +524,12 @@ const attachAttendanceRoutes = (httpServer, deps) => {
   return httpServer;
 };
 
+/**
+ * Membuat instance `http.Server` mandiri khusus untuk endpoint presensi.
+ * - Tugas: Membungkus `createAttendanceRequestHandler` ke dalam `http.createServer` dengan fallback 404 JSON.
+ * - Mengurus: Siklus hidup server HTTP presensi standalone.
+ * - Berkaitan dengan: `createAttendanceRequestHandler` dan `sendJson`.
+ */
 const createAttendanceHttpServer = (deps) => {
   const handler = createAttendanceRequestHandler(deps);
   return http.createServer(async (req, res) => {

@@ -10,6 +10,13 @@ import type {
   PaymentTransaction,
 } from '../../../types/models';
 
+/**
+ * Memformat nominal angka menjadi string mata uang Rupiah Indonesia.
+ *
+ * - **Tugas**: Membulatkan nominal minimal 0 dan memformatnya dengan pemisah ribuan lokal `id-ID`.
+ * - **Mengurus**: Transformasi data angka nominal tagihan maupun transaksi denda.
+ * - **Berkaitan dengan**: Komponen `PaymentHistoryList` pada tampilan nominal tagihan dan riwayat transaksi.
+ */
 const formatIDR = (amount: number): string =>
   `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
 
@@ -24,6 +31,13 @@ interface PaymentHistoryListProps {
   onSyncTransaction: (orderId: string) => void;
 }
 
+/**
+ * Memformat string tanggal ISO menjadi format tanggal dan waktu lokal Indonesia.
+ *
+ * - **Tugas**: Mengonversi `isoString` ke format tanggal singkat dan jam `id-ID`, atau mengembalikan `'—'` / string asli jika tidak valid.
+ * - **Mengurus**: Formatting timestamp presensi, tanggal lunas tagihan, dan waktu transaksi.
+ * - **Berkaitan dengan**: Komponen `PaymentHistoryList` pada kartu `FineInvoice` dan `PaymentTransaction`.
+ */
 const formatDateTimeID = (isoString?: string | null): string => {
   if (!isoString) return '—';
   const date = new Date(isoString);
@@ -95,6 +109,13 @@ const TX_STATUS_META: Record<
   },
 };
 
+/**
+ * Menampilkan daftar tagihan denda keterlambatan dan riwayat transaksi pembayaran praktikan.
+ *
+ * - **Tugas**: Merender daftar `invoices` dan/atau `transactions` sesuai tab filter aktif beserta tombol bayar atau cek status.
+ * - **Mengurus**: Tampilan UI daftar tagihan/transaksi, pemetaan `invoiceById` via `useMemo`, serta status sibuk `busyInvoiceId`.
+ * - **Berkaitan dengan**: Tipe `FineInvoice`/`PaymentTransaction`, `formatIDR`, `formatDateTimeID`, dan callback `onPayInvoice`/`onSyncTransaction`.
+ */
 const PaymentHistoryList: React.FC<PaymentHistoryListProps> = ({
   activeFilter,
   invoices,

@@ -58,6 +58,12 @@ type ConfirmAction = {
 
 type AssistantTab = 'dashboard' | 'practicum' | 'leave' | 'maps';
 
+/**
+ * Layar utama untuk asisten praktikum (Aslab dan Asprak).
+ * - Tugas: Menampilkan navigasi tab (`dashboard`, `practicum`, `leave`, `maps`), daftar sesi praktikum sesuai cakupan peran, statistik kehadiran, serta modal pengelolaan kelas, lab, sesi, dan bulk insert.
+ * - Mengurus: State UI tab aktif, modal konfirmasi/form/rekap, status submit aksi sesi, dan penyaringan data sesuai penugasan Asprak atau akses penuh Aslab.
+ * - Berkaitan dengan: `AppContext` (`useApp`), `usePracticum`, `useLaboratories`, `useLeave`, `useFines`, `attendanceQrService`, `AslabDashboardSection`, `AssistantLeaveSection`, dan `LaboratoryMapsView`.
+ */
 export const AssistantView = () => {
   const router = useRouter();
   const { currentUser, showToast, syncError } = useApp();
@@ -230,6 +236,12 @@ export const AssistantView = () => {
     [recapSession, approvedLeavesBySession]
   );
 
+  /**
+   * Mengeksekusi aksi buka atau tutup sesi setelah dikonfirmasi pada modal.
+   * - Tugas: Memanggil `openSession` untuk membuka sesi atau `closeSessionAttendanceChallenge` / `closeSession` untuk menutup sesi beserta token QR-nya.
+   * - Mengurus: State `actionSubmitting`, penutupan `confirmAction`, dan notifikasi toast hasil aksi.
+   * - Berkaitan dengan: `openSession`, `closeSession`, `closeSessionAttendanceChallenge`, dan `SessionControlModal`.
+   */
   // OPEN / CLOSE ACTIONS
   const handleConfirm = async () => {
     if (!confirmAction || actionSubmitting) return;
@@ -266,6 +278,12 @@ export const AssistantView = () => {
     }
   };
 
+  /**
+   * Membuka halaman pengelolaan QR dan kode presensi 6 digit untuk sesi tertentu.
+   * - Tugas: Menavigasi pengguna ke rute dinamis `/assistant/qr/[sessionId]` dengan parameter `sessionId`.
+   * - Mengurus: Navigasi layar asisten melalui Expo Router.
+   * - Berkaitan dengan: `useRouter` (`expo-router`) dan layar QR asisten (`/assistant/qr/[sessionId]`).
+   */
   const handleOpenQrScreen = (sessionId: string) => {
     router.push({
       pathname: '/assistant/qr/[sessionId]',
@@ -273,6 +291,12 @@ export const AssistantView = () => {
     });
   };
 
+  /**
+   * Menyimpan data sesi baru atau hasil suntingan sesi dari `SessionFormModal`.
+   * - Tugas: Memanggil `updateSession` jika `editingSession` ada atau `createSession` jika membuat sesi baru, lalu menutup modal bila berhasil.
+   * - Mengurus: State `sessionFormVisible`, `editingSession`, dan notifikasi toast.
+   * - Berkaitan dengan: `createSession`, `updateSession`, dan `SessionFormModal`.
+   */
   // CREATE / UPDATE
   const handleSessionSubmit = async (input: CreateSessionInput) => {
     const result = editingSession
@@ -288,25 +312,55 @@ export const AssistantView = () => {
     return result;
   };
 
+  /**
+   * Membuka modal formulir dalam mode tambah sesi baru.
+   * - Tugas: Mengosongkan `editingSession` dan menampilkan `SessionFormModal`.
+   * - Mengurus: State `editingSession` dan `sessionFormVisible`.
+   * - Berkaitan dengan: `SessionFormModal` dan tombol "Tambah Sesi".
+   */
   const handleAddSession = () => {
     setEditingSession(null);
     setSessionFormVisible(true);
   };
 
+  /**
+   * Membuka modal formulir dalam mode ubah sesi untuk sesi yang dipilih.
+   * - Tugas: Mengisi `editingSession` dengan objek `session` lalu menampilkan `SessionFormModal`.
+   * - Mengurus: State `editingSession` dan `sessionFormVisible`.
+   * - Berkaitan dengan: `SessionFormModal` dan tombol "Ubah" pada kartu sesi.
+   */
   const handleEditSession = (session: Session) => {
     setEditingSession(session);
     setSessionFormVisible(true);
   };
 
+  /**
+   * Menutup modal formulir sesi dan mereset sesi yang sedang diedit.
+   * - Tugas: Mengatur `sessionFormVisible` ke `false` dan `editingSession` ke `null`.
+   * - Mengurus: State `sessionFormVisible` dan `editingSession`.
+   * - Berkaitan dengan: `SessionFormModal`.
+   */
   const handleCloseSessionForm = () => {
     setSessionFormVisible(false);
     setEditingSession(null);
   };
 
+  /**
+   * Meminta konfirmasi dan menghapus sesi praktikum yang dipilih.
+   * - Tugas: Menampilkan dialog konfirmasi lintas platform (`window.confirm` di web atau `Alert.alert` di native) sebelum menghapus sesi.
+   * - Mengurus: Dialog konfirmasi UI dan pemanggilan penghapusan sesi.
+   * - Berkaitan dengan: `deleteSession` (`usePracticum`), `formatDisplayClass`, dan `showToast`.
+   */
   // DELETE
   const handleDeleteSession = (session: Session) => {
     const title = 'Hapus Sesi Praktikum?';
     const message = `Apakah kamu yakin ingin menghapus ${session.courseName} - ${session.moduleCode} untuk ${formatDisplayClass(session.className)}?`;
+    /**
+     * Menjalankan penghapusan sesi ke Firestore dan menampilkan toast bila berhasil.
+     * - Tugas: Memanggil `deleteSession(session.id)` secara asynchronous.
+     * - Mengurus: Penghapusan dokumen sesi dan umpan balik toast.
+     * - Berkaitan dengan: `deleteSession` dan `showToast`.
+     */
     const executeDelete = async () => {
       const result = await deleteSession(session.id);
       if (result.ok) {
@@ -339,6 +393,12 @@ export const AssistantView = () => {
     [scopedSessions]
   );
 
+  /**
+   * Merender bagian header daftar sesi praktikum pada tab `practicum`.
+   * - Tugas: Menampilkan banner mode Asprak, kartu shortcut sesi aktif menuju layar QR, tombol aksi cepat manajemen (kelas/lab/CSV/tambah sesi), ringkasan metrik, dan banner `syncError`.
+   * - Mengurus: Tampilan UI header `FlatList` serta pemicu modal manajemen Aslab dan tambah sesi.
+   * - Berkaitan dengan: `ClassManagementModal`, `LaboratoryManagementModal`, `BulkInsertModal`, `handleOpenQrScreen`, dan `handleAddSession`.
+   */
   const renderHeader = () => (
     <View style={styles.headerBlock}>
       {isAsprak ? (
@@ -485,6 +545,12 @@ export const AssistantView = () => {
     </View>
   );
 
+  /**
+   * Merender satu kartu item sesi praktikum beserta progres kehadiran dan tombol aksinya.
+   * - Tugas: Menghitung jumlah hadir, izin disetujui, dan persentase kapasitas lalu menampilkan detail sesi serta tombol aksi sesuai status (`PENDING`, `ACTIVE`, `CLOSED`).
+   * - Mengurus: Tampilan kartu sesi dan interaksi pembukaan/penutupan sesi, rekap kehadiran, QR presensi, edit, dan hapus.
+   * - Berkaitan dengan: `getAttendanceForSession`, `approvedLeavesBySession`, `StatusBadge`, `handleOpenQrScreen`, `handleEditSession`, dan `handleDeleteSession`.
+   */
   // RENDER SESSION ITEM
   const renderSessionItem = ({ item }: { item: Session }) => {
     const attendees = getAttendanceForSession(item.id);

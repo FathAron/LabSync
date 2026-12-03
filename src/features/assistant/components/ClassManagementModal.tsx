@@ -48,6 +48,12 @@ type Props = {
   ) => Promise<ApiResponse<void>>;
 };
 
+/**
+ * Komponen input field teks standar untuk formulir pengelolaan kelas.
+ * - Tugas: Menampilkan label dan `TextInput` dengan kapitalisasi otomatis huruf besar.
+ * - Mengurus: Nilai input dan callback `onChangeText` pada form kelas.
+ * - Berkaitan dengan: `ClassManagementContent`.
+ */
 const Field = ({
   label,
   value,
@@ -72,6 +78,12 @@ const Field = ({
   </View>
 );
 
+/**
+ * Konten utama di dalam modal pengelolaan kelas dan penempatan praktikan.
+ * - Tugas: Menampilkan daftar kelas, form tambah/ubah kelas, detail peserta kelas, serta fitur assign/hapus kelas.
+ * - Mengurus: State `selectedClassId`, `editing`, input form kelas, `busy`, `busyStudentId`, dan `error`.
+ * - Berkaitan dengan: `ClassManagementModal`, `classUtils`, dan callback CRUD kelas/penugasan mahasiswa.
+ */
 const ClassManagementContent = ({
   classes,
   students,
@@ -110,6 +122,12 @@ const ClassManagementContent = ({
     [selectedClass, students]
   );
 
+  /**
+   * Membuka form dalam mode pembuatan kelas praktikum baru.
+   * - Tugas: Mengosongkan state form dan `selectedClassId`, lalu mengaktifkan mode `editing`.
+   * - Mengurus: State form kelas dan tampilan editor.
+   * - Berkaitan dengan: `ClassManagementContent`.
+   */
   const startCreate = () => {
     setSelectedClassId(null);
     setClassName('');
@@ -119,6 +137,12 @@ const ClassManagementContent = ({
     setEditing(true);
   };
 
+  /**
+   * Membuka form dalam mode pengubahan data kelas yang sudah ada.
+   * - Tugas: Mengisi input form dengan data `LabClass` terpilih dan mengaktifkan mode `editing`.
+   * - Mengurus: State `selectedClassId`, `className`, `courseCode`, `courseName`, dan `editing`.
+   * - Berkaitan dengan: `ClassManagementContent`.
+   */
   const startEdit = (item: LabClass) => {
     setSelectedClassId(item.id);
     setClassName(item.name);
@@ -128,6 +152,12 @@ const ClassManagementContent = ({
     setEditing(true);
   };
 
+  /**
+   * Memvalidasi dan menyimpan data kelas baru atau perubahan kelas ke database.
+   * - Tugas: Memastikan seluruh field terisi lalu memanggil `onCreateClass` atau `onUpdateClass`.
+   * - Mengurus: State `busy`, `error`, `editing`, dan `selectedClassId`.
+   * - Berkaitan dengan: `onCreateClass` dan `onUpdateClass`.
+   */
   const saveClass = async () => {
     if (busy) return;
 
@@ -172,6 +202,12 @@ const ClassManagementContent = ({
     }
   };
 
+  /**
+   * Memasukkan seorang mahasiswa praktikan ke dalam kelas yang sedang dipilih.
+   * - Tugas: Memanggil `onAssignStudentToClass` dengan `studentId` dan nama kelas aktif.
+   * - Mengurus: State `busyStudentId` dan penanganan pesan `error`.
+   * - Berkaitan dengan: `onAssignStudentToClass`.
+   */
   const assignStudent = async (studentId: string) => {
     if (!selectedClass || busyStudentId) return;
 
@@ -194,6 +230,12 @@ const ClassManagementContent = ({
     }
   };
 
+  /**
+   * Menampilkan konfirmasi lalu menghapus kelas yang sedang dipilih.
+   * - Tugas: Meminta konfirmasi pengguna (browser confirm atau `Alert.alert`) sebelum menjalankan `onDeleteClass`.
+   * - Mengurus: State `busy`, `error`, dan `selectedClassId`.
+   * - Berkaitan dengan: `onDeleteClass`.
+   */
   const deleteSelectedClass = () => {
     if (!selectedClass || busy) return;
 
@@ -468,6 +510,12 @@ const ClassManagementContent = ({
   );
 };
 
+/**
+ * Modal pembungkus untuk mengelola daftar kelas praktikum dan peserta kelas.
+ * - Tugas: Merender `AppModal` yang memuat `ClassManagementContent` saat modal terlihat.
+ * - Mengurus: Visibilitas modal dan penerusan callback CRUD kelas serta penugasan mahasiswa.
+ * - Berkaitan dengan: `AppModal`, `ClassManagementContent`, dan dashboard Aslab/Asprak.
+ */
 const ClassManagementModal = ({
   visible,
   classes,

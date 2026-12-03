@@ -11,9 +11,19 @@ import type {
 
 const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
 
+/**
+ * Menormalkan teks dengan menghapus spasi di tepi dan mengubahnya ke huruf kecil.
+ * - **Mengurus**: Pembersihan nilai string untuk perbandingan nama ruangan yang konsisten.
+ * - **Berkaitan dengan**: Fungsi pencocokan sesi `isSessionInLaboratory`.
+ */
 const normalizeText = (value: string): string =>
   value.trim().toLowerCase();
 
+/**
+ * Memeriksa apakah suatu sesi praktikum berlangsung di laboratorium tertentu berdasarkan ID atau nama ruang.
+ * - **Mengurus**: Data relasi antara entitas `Session` dan `Laboratory`.
+ * - **Berkaitan dengan**: `getLaboratoryActivitySummary` serta tipe model `Session` dan `Laboratory`.
+ */
 export const isSessionInLaboratory = (
   session: Session,
   laboratory: Laboratory
@@ -28,6 +38,11 @@ export const isSessionInLaboratory = (
   );
 };
 
+/**
+ * Mengonversi tanggal dan jam sesi menjadi timestamp milidetik UTC berdasarkan zona waktu Jakarta (WIB).
+ * - **Mengurus**: Parsing tanggal dan waktu string sesi menjadi angka milidetik yang valid atau `null`.
+ * - **Berkaitan dengan**: `getJakartaParts`, `formatClock` dari `studentUtils`, serta `sessionStartMs` dan `sessionEndMs`.
+ */
 const parseSessionTimeMs = (
   dateStr: string,
   timeStr: string
@@ -51,14 +66,29 @@ const parseSessionTimeMs = (
   );
 };
 
+/**
+ * Mengambil waktu mulai sesi dalam milidetik, atau nilai maksimum aman jika waktu tidak valid.
+ * - **Mengurus**: Data `date` dan `startTime` dari objek `Session` untuk kebutuhan pengurutan.
+ * - **Berkaitan dengan**: `parseSessionTimeMs` dan `getLaboratoryActivitySummary`.
+ */
 const sessionStartMs = (session: Session): number =>
   parseSessionTimeMs(session.date, session.startTime) ??
   Number.MAX_SAFE_INTEGER;
 
+/**
+ * Mengambil waktu selesai sesi dalam milidetik, atau nilai maksimum aman jika waktu tidak valid.
+ * - **Mengurus**: Data `date` dan `endTime` dari objek `Session` untuk filter sesi aktif/mendatang.
+ * - **Berkaitan dengan**: `parseSessionTimeMs` dan `getLaboratoryActivitySummary`.
+ */
 const sessionEndMs = (session: Session): number =>
   parseSessionTimeMs(session.date, session.endTime) ??
   Number.MAX_SAFE_INTEGER;
 
+/**
+ * Menyusun ringkasan aktivitas laboratorium meliputi sesi yang sedang berjalan dan daftar sesi berikutnya.
+ * - **Mengurus**: Pemfilteran serta pengurutan daftar `Session` milik satu `Laboratory` berdasarkan status dan waktu.
+ * - **Berkaitan dengan**: `isSessionInLaboratory`, `buildLaboratoryListItems` di `mapFilterUtils`, dan `LaboratoryMapsView`.
+ */
 export const getLaboratoryActivitySummary = (
   laboratory: Laboratory,
   sessions: Session[],
@@ -104,6 +134,11 @@ export const getLaboratoryActivitySummary = (
   };
 };
 
+/**
+ * Memformat jarak dalam satuan meter menjadi string ramah baca (`m` atau `km`).
+ * - **Mengurus**: Nilai numerik jarak dan validasinya sebelum ditampilkan ke UI.
+ * - **Berkaitan dengan**: `LaboratoryMapsView` pada tampilan daftar dan detail jarak laboratorium.
+ */
 export const formatDistanceMeters = (
   meters: number
 ): string => {

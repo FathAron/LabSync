@@ -2,6 +2,9 @@ export const DEFAULT_LOCAL_BACKEND_PORT = 4000;
 
 /**
  * Mengembalikan `true` bila hostname merupakan IPv4 privat RFC1918 (10.x, 192.168.x, 172.16-31.x).
+ * - Tugas: Memvalidasi apakah string host termasuk rentang alamat IPv4 jaringan lokal privat.
+ * - Mengurus: Data string hostname/IP untuk menentukan strategi penulisan ulang URL.
+ * - Berkaitan dengan: `rewriteLocalhostUrl`, `buildBackendUrlCandidates`, dan re-export di `backendUrl.ts`.
  */
 export const isPrivateLanIpv4 = (host: string): boolean => {
   const clean = String(host || '').trim();
@@ -18,6 +21,9 @@ export const isPrivateLanIpv4 = (host: string): boolean => {
 /**
  * Mengekstrak hostname IP LAN dari `hostUri` atau `debuggerHost` milik Metro/Expo Go.
  * Mengabaikan `localhost`, `127.0.0.1`, serta domain tunnel `.exp.direct`.
+ * - Tugas: Membersihkan protokol dan port dari URI host Metro lalu mengembalikan hostname LAN yang valid.
+ * - Mengurus: Data string URI host dari konfigurasi Expo/Metro.
+ * - Berkaitan dengan: `extractMetroHostIp` di `backendUrl.ts` dan `rewriteLocalhostUrl`.
  */
 export const extractLanHostFromUri = (hostUri: string | null | undefined): string => {
   const clean = String(hostUri || '').trim();
@@ -37,6 +43,12 @@ export const extractLanHostFromUri = (hostUri: string | null | undefined): strin
   return hostPart;
 };
 
+/**
+ * Memecah URL HTTP/HTTPS menjadi komponen protokol, hostname, dan port (default ke `DEFAULT_LOCAL_BACKEND_PORT`).
+ * - Tugas: Mem-parsing string URL dasar menjadi objek `{ protocol, hostname, port }` atau `null` jika tidak cocok.
+ * - Mengurus: Data string URL endpoint backend lokal.
+ * - Berkaitan dengan: `DEFAULT_LOCAL_BACKEND_PORT`, `rewriteLocalhostUrl`, dan `buildBackendUrlCandidates`.
+ */
 const parseHostAndPort = (
   url: string
 ): { protocol: string; hostname: string; port: string } | null => {
@@ -54,6 +66,9 @@ const parseHostAndPort = (
  * - Non-web (`lanHost` dari Metro): menulis ulang `localhost`/`127.0.0.1` DAN IP LAN privat lama yang berbeda menjadi `lanHost`.
  * - Web dengan `webHostname` lokal (`localhost`/`127.0.0.1` atau IP LAN aktif): menulis ulang IP LAN privat lama menjadi `webHostname`.
  * - URL publik/HTTPS remote (mis. `https://api.labsync.campus.ac.id`) tidak pernah diubah.
+ * - Tugas: Menghasilkan satu URL backend utama yang sudah disesuaikan dengan host jaringan aktif.
+ * - Mengurus: Normalisasi URL mentah, pembersihan suffix `/api/attendance|payments`, dan substitusi host lokal/LAN.
+ * - Berkaitan dengan: `parseHostAndPort`, `isPrivateLanIpv4`, `buildBackendUrlCandidates`, dan `resolveBackendBaseUrl` di `backendUrl.ts`.
  */
 export const rewriteLocalhostUrl = (
   rawUrl: string | undefined,
@@ -106,6 +121,9 @@ export const rewriteLocalhostUrl = (
 
 /**
  * Menghasilkan daftar URL kandidat terurut (utama + fallback) untuk ketahanan koneksi bila IP LAN berganti.
+ * - Tugas: Mengumpulkan URL hasil penulisan ulang, fallback host web lokal, dan URL mentah ke dalam array unik.
+ * - Mengurus: Daftar kandidat endpoint backend untuk dicoba berurutan saat request jaringan.
+ * - Berkaitan dengan: `rewriteLocalhostUrl`, `parseHostAndPort`, `isPrivateLanIpv4`, dan `resolveBackendBaseUrlCandidates` di `backendUrl.ts`.
  */
 export const buildBackendUrlCandidates = (
   rawUrl: string | undefined,

@@ -5,6 +5,12 @@ const MIDTRANS_SANDBOX_SNAP_URL =
   'https://app.sandbox.midtrans.com/snap/v1/transactions';
 const MIDTRANS_SANDBOX_API_BASE = 'https://api.sandbox.midtrans.com/v2';
 
+/**
+ * Mengirim respons HTTP dalam format JSON beserta header CORS standar.
+ * - Tugas: Menulis status code, header `Content-Type` serta CORS, lalu mengakhiri respons dengan JSON.stringify(payload).
+ * - Mengurus: Objek respons HTTP (`res`).
+ * - Berkaitan dengan: Semua endpoint di `createPaymentHttpServer` (`paymentServer.js`).
+ */
 const sendJson = (res, statusCode, payload) => {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -15,6 +21,12 @@ const sendJson = (res, statusCode, payload) => {
   res.end(JSON.stringify(payload));
 };
 
+/**
+ * Membaca dan mem-parsing body request HTTP berformat JSON dengan batas ukuran.
+ * - Tugas: Mengumpulkan chunk stream request, memeriksa batas `maxBytes`, lalu mem-parsing JSON.
+ * - Mengurus: Stream request HTTP (`req`) dan validasi ukuran/format payload.
+ * - Berkaitan dengan: Endpoint POST di `createPaymentHttpServer` (`paymentServer.js`).
+ */
 const readJsonBody = (req, maxBytes = 1024 * 1024) =>
   new Promise((resolve, reject) => {
     let raw = '';
@@ -38,6 +50,12 @@ const readJsonBody = (req, maxBytes = 1024 * 1024) =>
     req.on('error', reject);
   });
 
+/**
+ * Memverifikasi keaslian signature webhook Midtrans menggunakan SHA-512 dan perbandingan timing-safe.
+ * - Tugas: Menghitung hash `orderId + statusCode + grossAmount + serverKey` dan membandingkannya dengan `signatureKey`.
+ * - Mengurus: Keamanan autentikasi webhook Midtrans.
+ * - Berkaitan dengan: Endpoint `/api/payments/midtrans-webhook` di `createPaymentHttpServer`.
+ */
 const verifyMidtransSignature = ({
   orderId,
   statusCode,
@@ -64,6 +82,12 @@ const verifyMidtransSignature = ({
   return crypto.timingSafeEqual(expectedBuf, receivedBuf);
 };
 
+/**
+ * Memetakan status transaksi dan status fraud Midtrans ke status internal pembayaran dan tagihan.
+ * - Tugas: Mengonversi kombinasi `transaction_status` dan `fraud_status` menjadi `{ paymentStatus, invoiceStatus }`.
+ * - Mengurus: State machine status pada `paymentTransactions` dan `fineInvoices`.
+ * - Berkaitan dengan: `applyTransactionUpdateIdempotent` di `paymentServer.js`.
+ */
 const mapMidtransStatus = (transactionStatus, fraudStatus) => {
   const txStatus = String(transactionStatus || '').toLowerCase();
   const fraud = String(fraudStatus || '').toLowerCase();
@@ -90,6 +114,12 @@ const mapMidtransStatus = (transactionStatus, fraudStatus) => {
   return { paymentStatus: 'pending', invoiceStatus: 'PENDING' };
 };
 
+/**
+ * Menghasilkan `order_id` unik untuk transaksi Midtrans dengan panjang maksimal 50 karakter.
+ * - Tugas: Menggabungkan hash pendek `invoiceId`, timestamp base36, dan byte acak menjadi format `LS-...`.
+ * - Mengurus: Pembuatan ID unik transaksi Midtrans.
+ * - Berkaitan dengan: Endpoint `/api/payments/create-transaction` di `createPaymentHttpServer`.
+ */
 const generateMidtransOrderId = (invoiceId) => {
   const shortHash = crypto
     .createHash('sha256')
@@ -102,9 +132,21 @@ const generateMidtransOrderId = (invoiceId) => {
   return `LS-${shortHash}-${tsPart}-${randPart}`.slice(0, 50);
 };
 
+/**
+ * Mengambil `MIDTRANS_SERVER_KEY` dari environment variable.
+ * - Tugas: Membaca dan membersihkan spasi pada `process.env.MIDTRANS_SERVER_KEY`.
+ * - Mengurus: Kredensial server Midtrans.
+ * - Berkaitan dengan: Endpoint pembuatan transaksi, webhook, dan cek status di `paymentServer.js`.
+ */
 const getMidtransServerKey = () =>
   String(process.env.MIDTRANS_SERVER_KEY || '').trim();
 
+/**
+ * Memastikan server pembayaran hanya berjalan dalam mode Midtrans Sandbox.
+ * - Tugas: Melempar error jika `MIDTRANS_IS_PRODUCTION` bernilai `'true'`.
+ * - Mengurus: Penegakan konfigurasi environment Sandbox.
+ * - Berkaitan dengan: Endpoint `/api/payments/create-transaction` di `createPaymentHttpServer`.
+ */
 const assertSandboxMode = () => {
   const isProd =
     String(process.env.MIDTRANS_IS_PRODUCTION || 'false').toLowerCase() ===
@@ -114,6 +156,12 @@ const assertSandboxMode = () => {
   }
 };
 
+/**
+ * Mengekstrak dan memverifikasi Firebase ID token dari header Authorization Bearer.
+ * - Tugas: Membaca token Bearer dari `req.headers.authorization` lalu memanggil `auth.verifyIdToken`.
+ * - Mengurus: Autentikasi pengguna pada request HTTP pembayaran.
+ * - Berkaitan dengan: Firebase Admin Auth dan endpoint terproteksi di `createPaymentHttpServer`.
+ */
 const authenticateBearerToken = async (req, auth) => {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) {
@@ -124,6 +172,12 @@ const authenticateBearerToken = async (req, auth) => {
   return auth.verifyIdToken(idToken);
 };
 
+/**
+ * Memperbarui status transaksi pembayaran dan tagihan denda secara idempoten dalam transaksi Firestore.
+ * - Tugas: Mencegah mutasi ulang pada transaksi yang sudah `success`/`PAID`, memperbarui `paymentTransactions` dan `fineInvoices`, serta mengirim push notification hasil pembayaran.
+ * - Mengurus: Koleksi Firestore `paymentTransactions` dan `fineInvoices`, serta dispatch notifikasi.
+ * - Berkaitan dengan: `mapMidtransStatus`, `dispatchNotification`, `getTokensForStudent`, webhook Midtrans, dan cek status pembayaran.
+ */
 const applyTransactionUpdateIdempotent = async ({
   db,
   orderId,
@@ -266,6 +320,12 @@ const applyTransactionUpdateIdempotent = async ({
   return txResult;
 };
 
+/**
+ * Membuat HTTP server untuk layanan pembayaran denda praktikum via Midtrans Sandbox.
+ * - Tugas: Menangani routing `/health`, `/api/payments/create-transaction`, `/api/payments/midtrans-webhook`, dan `/api/payments/status/:orderId`.
+ * - Mengurus: Request/response HTTP pembayaran, integrasi API Midtrans Sandbox, dan pembaruan Firestore.
+ * - Berkaitan dengan: `local-notification-backend/index.js`, `attendanceServer.js`, `applyTransactionUpdateIdempotent`, dan fitur pembayaran di frontend.
+ */
 const createPaymentHttpServer = ({
   db,
   auth,

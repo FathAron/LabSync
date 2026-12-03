@@ -58,6 +58,12 @@ export interface ExpoCameraModuleShape {
   ];
 }
 
+/**
+ * Mengecek ketersediaan modul native Expo pada runtime sebelum di-require agar aplikasi tidak crash.
+ * - Tugas: Memeriksa apakah `moduleName` terdaftar melalui `requireOptionalNativeModule` dari `expo-modules-core` (selalu `true` di web).
+ * - Mengurus: Deteksi ketersediaan native module pada build/Dev Client.
+ * - Berkaitan dengan: `expo-modules-core`, `loadSafeCameraModule`, `copyTextSafely`, dan fungsi-fungsi haptic di modul ini.
+ */
 const isExpoNativeModuleAvailable = (moduleName: string): boolean => {
   if (Platform.OS === 'web') return true;
   try {
@@ -80,6 +86,9 @@ let cachedSvgMod: SvgModuleShape | null = null;
 /**
  * Memuat `react-native-svg` hanya jika native ViewManager tersedia (atau di Web),
  * sehingga build Dev Client lama tanpa `react-native-svg` tidak mengalami crash runtime.
+ * - Tugas: Melakukan lazy-require `react-native-svg` secara aman dan menyimpan hasilnya ke cache modul.
+ * - Mengurus: Cache modul SVG (`cachedSvgChecked`, `cachedSvgMod`) dan pengecekan `UIManager.getViewManagerConfig`.
+ * - Berkaitan dengan: `UIManager` dari `react-native`, `SvgModuleShape`, dan komponen UI yang merender ikon/grafis SVG.
  */
 export const loadSafeSvgModule = (): SvgModuleShape | null => {
   if (cachedSvgChecked) return cachedSvgMod;
@@ -112,6 +121,9 @@ let cachedCameraMod: ExpoCameraModuleShape | null = null;
 
 /**
  * Memuat `expo-camera` secara aman tanpa crash `requireNativeModule('ExpoCamera')` saat route tree dimuat.
+ * - Tugas: Memeriksa ketersediaan native module `ExpoCamera`, memuat `expo-camera`, dan meng-cache hasilnya.
+ * - Mengurus: Cache modul kamera (`cachedCameraChecked`, `cachedCameraMod`) untuk menghindari error runtime.
+ * - Berkaitan dengan: `isExpoNativeModuleAvailable`, `ExpoCameraModuleShape`, dan screen/komponen pemindai QR presensi.
  */
 export const loadSafeCameraModule = (): ExpoCameraModuleShape | null => {
   if (cachedCameraChecked) return cachedCameraMod;
@@ -136,6 +148,9 @@ export const loadSafeCameraModule = (): ExpoCameraModuleShape | null => {
 
 /**
  * Menyalin teks secara aman dengan fallback berurutan: `expo-clipboard` -> Web Clipboard -> `Share.share`.
+ * - Tugas: Menyalin string ke clipboard perangkat atau membuka dialog Share native jika clipboard tidak tersedia.
+ * - Mengurus: Interaksi API clipboard native/web dan `Share` dari `react-native`.
+ * - Berkaitan dengan: `isExpoNativeModuleAvailable`, `expo-clipboard`, serta fitur salin kode/tautan di UI.
  */
 export const copyTextSafely = async (
   text: string
@@ -179,6 +194,12 @@ export const copyTextSafely = async (
   return 'failed';
 };
 
+/**
+ * Memicu umpan balik getar ringan untuk interaksi seleksi UI secara aman.
+ * - Tugas: Memanggil `selectionAsync` dari `expo-haptics` hanya jika platform non-web dan modul native tersedia.
+ * - Mengurus: Umpan balik haptic perangkat tanpa menyebabkan error pada environment yang tidak mendukung.
+ * - Berkaitan dengan: `isExpoNativeModuleAvailable`, `expo-haptics`, dan interaksi pilihan/tombol UI.
+ */
 export const triggerHapticSelection = (): void => {
   if (Platform.OS === 'web' || !isExpoNativeModuleAvailable('ExpoHaptics')) return;
   try {
@@ -192,6 +213,12 @@ export const triggerHapticSelection = (): void => {
   }
 };
 
+/**
+ * Memicu umpan balik getar benturan tingkat sedang (`Medium`) secara aman.
+ * - Tugas: Memanggil `impactAsync` dari `expo-haptics` dengan gaya `Medium` bila modul native tersedia.
+ * - Mengurus: Umpan balik haptic perangkat untuk aksi UI menengah.
+ * - Berkaitan dengan: `isExpoNativeModuleAvailable`, `expo-haptics`, dan komponen aksi UI.
+ */
 export const triggerHapticImpactMedium = (): void => {
   if (Platform.OS === 'web' || !isExpoNativeModuleAvailable('ExpoHaptics')) return;
   try {
@@ -207,6 +234,12 @@ export const triggerHapticImpactMedium = (): void => {
   }
 };
 
+/**
+ * Memicu umpan balik getar notifikasi (`success`, `warning`, atau `error`) secara aman.
+ * - Tugas: Memetakan jenis notifikasi ke `NotificationFeedbackType` milik `expo-haptics` dan menjalankan `notificationAsync`.
+ * - Mengurus: Umpan balik haptic perangkat sesuai status keberhasilan/peringatan/gagal.
+ * - Berkaitan dengan: `isExpoNativeModuleAvailable`, `expo-haptics`, serta alur konfirmasi presensi/form.
+ */
 export const triggerHapticNotification = (
   kind: 'success' | 'warning' | 'error'
 ): void => {

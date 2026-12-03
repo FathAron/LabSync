@@ -48,6 +48,11 @@ import {
 // RESPONSE HELPER
 // ==========================================
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` berhasil yang seragam beserta data opsionalnya.
+ * - Mengurus: Format respons sukses internal pada `practicumService`.
+ * - Berkaitan dengan: Seluruh fungsi manajemen kelas, sesi, dan presensi pada `practicumService`.
+ */
 const makeSuccess = <T>(
   message: string,
   data?: T
@@ -58,6 +63,11 @@ const makeSuccess = <T>(
   data,
 });
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` gagal yang seragam beserta kode error domain.
+ * - Mengurus: Format respons error internal pada `practicumService`.
+ * - Berkaitan dengan: `mapError` dan fungsi validasi/mutasi di `practicumService`.
+ */
 const makeError = <T = never>(
   message: string,
   errorCode: ApiErrorCode
@@ -71,6 +81,11 @@ const makeError = <T = never>(
 class PracticumError extends Error {
   errorCode: ApiErrorCode;
 
+  /**
+   * - Tugas: Menginisialisasi instance `PracticumError` dengan pesan error dan `ApiErrorCode` khusus domain praktikum.
+   * - Mengurus: Penyimpanan `errorCode` dan pesan error untuk ditangkap oleh `mapError`.
+   * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `requireStudent`, `openSession`, `closeSession`, dan `recordAttendance`.
+   */
   constructor(message: string, errorCode: ApiErrorCode) {
     super(message);
     this.name = 'PracticumError';
@@ -78,6 +93,11 @@ class PracticumError extends Error {
   }
 }
 
+/**
+ * - Tugas: Memetakan error dari `PracticumError` atau Firestore menjadi `ApiResponse<never>` yang terstruktur.
+ * - Mengurus: Translasi kode error Firebase (`unauthenticated`, `permission-denied`, `unavailable`, `not-found`, dll.) ke pesan ramah pengguna.
+ * - Berkaitan dengan: `PracticumError`, `makeError`, dan blok `catch` di seluruh fungsi `practicumService`.
+ */
 const mapError = (
   error: unknown,
   fallback: string
@@ -134,6 +154,11 @@ const mapError = (
   return makeError(fallback, 'INTERNAL_ERROR');
 };
 
+/**
+ * - Tugas: Memastikan konfigurasi Firebase sudah tersedia sebelum operasi database dijalankan.
+ * - Mengurus: Pengecekan flag `isFirebaseConfigured` dan pelemparan `PracticumError` jika belum siap.
+ * - Berkaitan dengan: `firebaseConfig.isFirebaseConfigured` dan seluruh fungsi CRUD di `practicumService`.
+ */
 const requireFirebase = (): void => {
   if (!isFirebaseConfigured) {
     throw new PracticumError(
@@ -143,6 +168,11 @@ const requireFirebase = (): void => {
   }
 };
 
+/**
+ * - Tugas: Memverifikasi bahwa pengguna yang login ada dan memiliki peran `assistant`.
+ * - Mengurus: Validasi autentikasi dan otorisasi peran asisten pada operasi manajemen kelas/sesi.
+ * - Berkaitan dengan: `PracticumError`, `createClass`, `updateClass`, `deleteClass`, `createSession`, `openSession`, `closeSession`.
+ */
 const requireAssistant = (
   user: UserProfile | null
 ): UserProfile => {
@@ -163,6 +193,11 @@ const requireAssistant = (
   return user;
 };
 
+/**
+ * - Tugas: Memverifikasi bahwa pengguna yang login ada dan memiliki peran `student`.
+ * - Mengurus: Validasi autentikasi dan otorisasi peran praktikan pada operasi presensi.
+ * - Berkaitan dengan: `PracticumError` dan `recordAttendance`.
+ */
 const requireStudent = (
   user: UserProfile | null
 ): UserProfile => {
@@ -187,9 +222,19 @@ const requireStudent = (
 // DATA NORMALIZER
 // ==========================================
 
+/**
+ * - Tugas: Mengonversi nilai bertipe `unknown` menjadi `string` (atau string kosong jika bukan string).
+ * - Mengurus: Sanitasi field teks dari dokumen Firestore.
+ * - Berkaitan dengan: `normalizeClass`, `normalizeSession`, `normalizeAttendance`, dan `assignStudentToClass`.
+ */
 const asString = (value: unknown): string =>
   typeof value === 'string' ? value : '';
 
+/**
+ * - Tugas: Mengubah dokumen mentah Firestore menjadi objek `LabClass` yang terstruktur.
+ * - Mengurus: Normalisasi data kelas praktikum (`name`, `courseCode`, `studentIds`, `totalStudents`, dan timestamp).
+ * - Berkaitan dengan: `updateClass`, `deleteClass`, `createSession`, dan `normalizePracticumSnapshot`.
+ */
 const normalizeClass = (
   raw: Record<string, unknown>,
   id: string
@@ -218,6 +263,11 @@ const normalizeClass = (
   };
 };
 
+/**
+ * - Tugas: Mengubah dokumen mentah Firestore menjadi objek `Session` dengan fallback kode kelas, nama lab, dan status default.
+ * - Mengurus: Normalisasi data sesi praktikum (`status`, `targetClassCode`, `laboratoryName`, jadwal, denda, dan timestamp).
+ * - Berkaitan dengan: `classUtils`, `updateSession`, `recordAttendance`, dan `normalizePracticumSnapshot`.
+ */
 const normalizeSession = (
   raw: Record<string, unknown>,
   id: string
@@ -299,6 +349,11 @@ const normalizeSession = (
   };
 };
 
+/**
+ * - Tugas: Mengubah dokumen mentah Firestore menjadi objek `AttendanceRecord` yang terstruktur.
+ * - Mengurus: Normalisasi data presensi praktikan (status kehadiran, ketepatan waktu, jarak lab, akurasi lokasi, dan metode verifikasi).
+ * - Berkaitan dengan: `normalizePracticumSnapshot` dan daftar presensi pada layar asisten/praktikan.
+ */
 const normalizeAttendance = (
   raw: Record<string, unknown>,
   id: string
@@ -349,17 +404,37 @@ const normalizeAttendance = (
 // GENERAL HELPER
 // ==========================================
 
+/**
+ * - Tugas: Menghasilkan timestamp saat ini dalam format string ISO-8601 UTC.
+ * - Mengurus: Pembuatan nilai `createdAt`, `updatedAt`, dan `timestamp` untuk dokumen Firestore.
+ * - Berkaitan dengan: Operasi tulis kelas, sesi, dan presensi di `practicumService`.
+ */
 const nowIso = (): string =>
   new Date().toISOString();
 
+/**
+ * - Tugas: Menghasilkan waktu saat ini dalam format jam WIB (dengan fallback `'00:00 WIB'`).
+ * - Mengurus: Pembuatan label waktu `openedAt`, `closedAt`, dan `attendedAt`.
+ * - Berkaitan dengan: `studentUtils.formatTimeWIB`, `openSession`, `closeSession`, dan `recordAttendance`.
+ */
 const nowWib = (): string =>
   formatTimeWIB(new Date()) ?? '00:00 WIB';
 
+/**
+ * - Tugas: Membentuk string rentang waktu sesi dalam format `'HH:mm - HH:mm WIB'`.
+ * - Mengurus: Format tampilan waktu pelaksanaan sesi praktikum.
+ * - Berkaitan dengan: `createSession` dan `updateSession`.
+ */
 const timeRange = (
   start: string,
   end: string
 ): string => `${start} - ${end} WIB`;
 
+/**
+ * - Tugas: Memvalidasi seluruh input pembuatan atau pembaruan sesi praktikum (kelengkapan field, format tanggal/jam, urutan waktu, jadwal real-time, dan jumlah praktikan).
+ * - Mengurus: Validasi payload `CreateSessionInput` sebelum dikirim ke Firestore.
+ * - Berkaitan dengan: `dateUtils.validateSessionScheduleRealtime`, `createSession`, dan `updateSession`.
+ */
 const validateSessionInput = (
   input: CreateSessionInput
 ): string | null => {
@@ -425,6 +500,11 @@ const validateSessionInput = (
 // CLASS MANAGEMENT
 // ==========================================
 
+/**
+ * - Tugas: Membuat kelas praktikum baru di Firestore sekaligus menyinkronkan praktikan yang sudah terdaftar pada kelas tersebut.
+ * - Mengurus: Validasi duplikasi nama kelas, query koleksi `users`, dan penambahan dokumen ke koleksi `classes`.
+ * - Berkaitan dengan: `requireAssistant`, `normalizeClass`, dan fitur manajemen kelas asisten.
+ */
 export const createClass = async (
   input: CreateClassInput,
   currentUser: UserProfile | null
@@ -511,6 +591,11 @@ export const createClass = async (
   }
 };
 
+/**
+ * - Tugas: Memperbarui data kelas praktikum di Firestore serta menyinkronkan perubahan nama kelas ke dokumen `users` dan `sessions` terkait dalam satu batch.
+ * - Mengurus: Validasi input, pengecekan duplikasi nama kelas, dan `writeBatch` ke `classes`, `users`, serta `sessions`.
+ * - Berkaitan dengan: `requireAssistant`, `classUtils.normalizeClassCode`, dan fitur edit kelas asisten.
+ */
 export const updateClass = async (
   classId: string,
   patch: Partial<CreateClassInput>,
@@ -654,6 +739,11 @@ export const updateClass = async (
   }
 };
 
+/**
+ * - Tugas: Menghapus kelas praktikum dari Firestore jika tidak lagi memiliki sesi, serta mengosongkan atribut kelas pada praktikan terkait.
+ * - Mengurus: Pengecekan relasi di koleksi `sessions`, pembersihan field kelas di `users`, dan penghapusan dokumen `classes` via `writeBatch`.
+ * - Berkaitan dengan: `requireAssistant` dan fitur manajemen kelas asisten.
+ */
 export const deleteClass = async (
   classId: string,
   currentUser: UserProfile | null
@@ -723,6 +813,11 @@ export const deleteClass = async (
 // STUDENT CLASS ASSIGNMENT
 // ==========================================
 
+/**
+ * - Tugas: Memindahkan atau memasukkan seorang praktikan ke kelas tujuan serta memperbarui `studentIds` dan `totalStudents` pada kelas dan sesi terkait.
+ * - Mengurus: Pembaruan atomik via `writeBatch` pada koleksi `classes`, `sessions`, dan profil praktikan di `users`.
+ * - Berkaitan dengan: `requireAssistant`, `classUtils.normalizeClassCode`, dan fitur penempatan praktikan oleh asisten.
+ */
 export const assignStudentToClass = async (
   studentId: string,
   classNameInput: string,
@@ -884,6 +979,11 @@ export const assignStudentToClass = async (
 // SESSION MANAGEMENT
 // ==========================================
 
+/**
+ * - Tugas: Membuat jadwal sesi praktikum baru di Firestore dan menautkannya ke entitas kelas (atau mendaftarkan kelas otomatis jika belum ada).
+ * - Mengurus: Validasi input sesi, normalisasi nama/kode kelas, sinkronisasi `classes`, dan penyimpanan dokumen baru di `sessions`.
+ * - Berkaitan dengan: `validateSessionInput`, `requireAssistant`, `classUtils`, dan layar buat sesi asisten.
+ */
 export const createSession = async (
   input: CreateSessionInput,
   currentUser: UserProfile | null
@@ -1012,6 +1112,11 @@ export const createSession = async (
   }
 };
 
+/**
+ * - Tugas: Memperbarui detail sesi praktikum yang masih berstatus `PENDING` di Firestore serta menyinkronkan relasi kelasnya.
+ * - Mengurus: Validasi status `PENDING`, validasi input, pencarian/pembuatan entitas `classes`, dan `updateDoc` pada `sessions`.
+ * - Berkaitan dengan: `validateSessionInput`, `normalizeSession`, dan layar edit sesi asisten.
+ */
 export const updateSession = async (
   sessionId: string,
   patch: Partial<CreateSessionInput>,
@@ -1209,6 +1314,11 @@ export const updateSession = async (
   }
 };
 
+/**
+ * - Tugas: Menghapus sesi praktikum dari Firestore apabila sesi tidak sedang `ACTIVE` dan belum memiliki catatan presensi.
+ * - Mengurus: Pengecekan status sesi dan keberadaan dokumen di koleksi `attendance` sebelum `deleteDoc`.
+ * - Berkaitan dengan: `requireAssistant` dan fitur manajemen sesi asisten.
+ */
 export const deleteSession = async (
   sessionId: string,
   currentUser: UserProfile | null
@@ -1265,6 +1375,11 @@ export const deleteSession = async (
 // OPEN AND CLOSE SESSION
 // ==========================================
 
+/**
+ * - Tugas: Mengubah status sesi praktikum dari `PENDING` menjadi `ACTIVE` secara transaksional di Firestore.
+ * - Mengurus: Transaksi Firestore (`runTransaction`) pada dokumen `sessions` untuk mencatat `openedAt` dan status aktif.
+ * - Berkaitan dengan: `requireAssistant`, `nowWib`, `notificationService.dispatchSessionOpenedPush`, dan layar kontrol sesi asisten.
+ */
 export const openSession = async (
   sessionId: string,
   currentUser: UserProfile | null
@@ -1315,6 +1430,11 @@ export const openSession = async (
   }
 };
 
+/**
+ * - Tugas: Menutup sesi praktikum yang sedang `ACTIVE` menjadi `CLOSED` secara transaksional di Firestore.
+ * - Mengurus: Transaksi Firestore (`runTransaction`) pada dokumen `sessions` untuk mencatat `closedAt` dan menutup presensi.
+ * - Berkaitan dengan: `requireAssistant`, `nowWib`, dan layar kontrol sesi asisten.
+ */
 export const closeSession = async (
   sessionId: string,
   currentUser: UserProfile | null
@@ -1367,8 +1487,9 @@ export const closeSession = async (
 const DEFAULT_GRACE_PERIOD_MINUTES = 15;
 
 /**
- * Mengonversi tanggal (YYYY-MM-DD) dan jam mulai (HH:mm) zona Asia/Jakarta (+07:00)
- * menjadi epoch milidetik UTC.
+ * - Tugas: Mengonversi tanggal (YYYY-MM-DD) dan jam mulai (HH:mm) zona Asia/Jakarta (+07:00) menjadi epoch milidetik UTC.
+ * - Mengurus: Parsing dan validasi komponen tanggal/waktu sesi praktikum untuk perhitungan keterlambatan.
+ * - Berkaitan dengan: `evaluateAttendancePunctuality`.
  */
 export const parseJakartaSessionStartMs = (
   dateStr: string,
@@ -1402,6 +1523,11 @@ export const parseJakartaSessionStartMs = (
   return Number.isFinite(utcMs) ? utcMs : null;
 };
 
+/**
+ * - Tugas: Mengevaluasi ketepatan waktu presensi praktikan (`ON_TIME`, `LATE`, atau `EXCUSED`) dan menghitung durasi keterlambatan dalam menit.
+ * - Mengurus: Perbandingan timestamp presensi terhadap batas toleransi (`gracePeriodMinutes`) dari jadwal mulai sesi.
+ * - Berkaitan dengan: `parseJakartaSessionStartMs`, `recordAttendance`, dan sistem denda keterlambatan.
+ */
 export const evaluateAttendancePunctuality = (params: {
   sessionDate: string;
   sessionStartTime: string;
@@ -1472,6 +1598,11 @@ export const evaluateAttendancePunctuality = (params: {
 // STUDENT ATTENDANCE
 // ==========================================
 
+/**
+ * - Tugas: Mengambil dan memvalidasi data lokasi laboratorium (koordinat dan radius geofence) dari Firestore.
+ * - Mengurus: Pembacaan dokumen koleksi `laboratories` dan validasi pasangan koordinat serta `radiusMeters`.
+ * - Berkaitan dengan: `locationService.isValidCoordinatePair` dan fitur validasi jarak laboratorium pada presensi.
+ */
 export const fetchLaboratoryLocation = async (
   laboratoryId: string
 ): Promise<ApiResponse<LaboratoryLocation>> => {
@@ -1524,6 +1655,11 @@ export const fetchLaboratoryLocation = async (
   }
 };
 
+/**
+ * - Tugas: Mengirimkan payload presensi dan koordinat GPS ke endpoint backend LabSync untuk divalidasi dan dicatat oleh server.
+ * - Mengurus: Autentikasi Firebase ID Token, HTTP POST dengan timeout 10 detik, dan parsing respons `AttendanceRecord`.
+ * - Berkaitan dengan: `firebaseConfig.auth` dan `recordAttendance`.
+ */
 const submitAttendanceViaBackend = async (
   endpoint: string,
   sessionId: string,
@@ -1581,6 +1717,11 @@ const submitAttendanceViaBackend = async (
   }
 };
 
+/**
+ * - Tugas: Mencatat presensi praktikan pada suatu sesi (melalui backend jika tersedia, atau langsung via transaksi Firestore dengan validasi kelas, izin disetujui, geofence jarak lab, duplikasi, dan ketepatan waktu).
+ * - Mengurus: Validasi koordinat & akurasi GPS, pengecekan `leaveRequests`, transaksi Firestore pada `sessions`, `laboratories`, dan `attendance`.
+ * - Berkaitan dengan: `requireStudent`, `submitAttendanceViaBackend`, `locationService.calculateDistanceMeters`, `evaluateAttendancePunctuality`, dan layar presensi praktikan.
+ */
 export const recordAttendance = async (
   sessionId: string,
   notes: string,

@@ -59,6 +59,12 @@ interface NativeCameraViewportProps {
   onResetScanError: () => void;
 }
 
+/**
+ * Komponen viewport kamera native untuk memindai QR Code presensi serta menangani izin kamera.
+ * - Tugas: Menampilkan pratinjau kamera, overlay viewfinder, kontrol flash, pesan error, atau layar izin kamera.
+ * - Mengurus: State izin kamera dari cameraMod.useCameraPermissions(), torch, animasi garis scan, dan UI kontrol.
+ * - Berkaitan dengan: StudentQrScannerScreen, ExpoCameraModuleShape, AppButton, dan Linking.openSettings.
+ */
 const NativeCameraViewport: React.FC<NativeCameraViewportProps> = ({
   cameraMod,
   torchEnabled,
@@ -258,6 +264,12 @@ const NativeCameraViewport: React.FC<NativeCameraViewportProps> = ({
   );
 };
 
+/**
+ * Layar pemindai QR Code presensi praktikan dengan validasi GPS geofence dan konfirmasi akhir.
+ * - Tugas: Mengelola alur scan QR, validasi format LabSync, verifikasi geofence, sheet konfirmasi, dan hasil presensi.
+ * - Mengurus: State torch, verifying, retryingGeofence, submitting, scanError, geofenceIssue, verifiedChallenge, dan submitResult.
+ * - Berkaitan dengan: attendanceQrService, locationService, safeExpoModules, NativeCameraViewport, dan QrAttendanceConfirmSheet.
+ */
 export default function StudentQrScannerScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -316,6 +328,12 @@ export default function StudentQrScannerScreen() {
     };
   }, [scanLineY]);
 
+  /**
+   * Mengatur ulang seluruh state pemindai QR agar praktikan dapat memindai ulang.
+   * - Tugas: Membuka kunci scanLockRef dan membersihkan error, masalah geofence, serta challenge terverifikasi.
+   * - Mengurus: Ref scanLockRef dan state scanError, geofenceIssue, verifiedChallenge, lastScannedQrData.
+   * - Berkaitan dengan: NativeCameraViewport, GeofenceStatusCard, dan QrAttendanceConfirmSheet.
+   */
   const resetScanner = useCallback(() => {
     scanLockRef.current = false;
     setScanError(null);
@@ -324,6 +342,12 @@ export default function StudentQrScannerScreen() {
     setLastScannedQrData('');
   }, []);
 
+  /**
+   * Memverifikasi data QR Code yang dipindai bersama koordinat GPS terhadap geofence laboratorium.
+   * - Tugas: Mengambil lokasi GPS akurat lalu memanggil backend untuk memvalidasi token QR dan radius lokasi.
+   * - Mengurus: State verifying, retryingGeofence, scanError, geofenceIssue, dan verifiedChallenge.
+   * - Berkaitan dengan: getVerifiedAttendanceLocation, verifyStudentAttendanceChallenge, dan GeofenceStatusCard.
+   */
   const verifyQrWithGeofence = useCallback(
     async (rawData: string, isRetry = false) => {
       if (isRetry) setRetryingGeofence(true);
@@ -382,6 +406,12 @@ export default function StudentQrScannerScreen() {
     [targetSessionId]
   );
 
+  /**
+   * Menangani hasil pemindaian barcode dari kamera dan memulai verifikasi presensi LabSync.
+   * - Tugas: Mengunci pemindaian ganda, mem-parsing payload QR LabSync, memberi umpan balik haptik, lalu memverifikasi.
+   * - Mengurus: Ref scanLockRef dan state scanError serta lastScannedQrData.
+   * - Berkaitan dengan: parseLabSyncQrPayload, triggerHapticNotification, triggerHapticImpactMedium, dan verifyQrWithGeofence.
+   */
   const handleBarcodeScanned = useCallback(
     async (result: BarcodeScanPayload) => {
       if (scanLockRef.current || verifiedChallenge || submitResult || geofenceIssue) {
@@ -410,6 +440,12 @@ export default function StudentQrScannerScreen() {
     [geofenceIssue, submitResult, verifiedChallenge, verifyQrWithGeofence]
   );
 
+  /**
+   * Mengirimkan konfirmasi akhir presensi QR beserta catatan praktikan setelah validasi GPS ulang.
+   * - Tugas: Mengambil lokasi GPS segar dan mengeksekusi submit presensi QR ke server.
+   * - Mengurus: State submitting, verifiedChallenge, geofenceIssue, scanError, submitResult, serta toast error.
+   * - Berkaitan dengan: getVerifiedAttendanceLocation, submitStudentAttendanceChallenge, dan QrAttendanceConfirmSheet.
+   */
   const handleConfirmSubmit = async (notes: string) => {
     if (!verifiedChallenge || submitting) return;
     setSubmitting(true);
@@ -456,6 +492,12 @@ export default function StudentQrScannerScreen() {
     }
   };
 
+  /**
+   * Mengalihkan praktikan dari pemindai QR ke layar input kode presensi manual 6 digit.
+   * - Tugas: Menavigasi ke rute /student/attendance dengan membawa sessionId jika tersedia.
+   * - Mengurus: Navigasi router Expo untuk metode presensi alternatif.
+   * - Berkaitan dengan: expo-router dan layar StudentManualAttendanceScreen (/student/attendance).
+   */
   const handleGoManual = () => {
     router.push({
       pathname: '/student/attendance',

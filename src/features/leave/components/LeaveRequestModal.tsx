@@ -45,6 +45,12 @@ interface LeaveRequestModalProps {
   ) => Promise<ApiResponse<LeaveRequest>>;
 }
 
+/**
+ * Memformat tanggal sesi (`YYYY-MM-DD`) menjadi format hari dan tanggal lengkap berbahasa Indonesia.
+ * - Tugas: Mengonversi string tanggal sesi menjadi tampilan yang mudah dibaca pada daftar pilihan dan ringkasan sesi.
+ * - Mengurus: Parsing `Date` dan pemformatan `toLocaleDateString('id-ID')`.
+ * - Berkaitan dengan: Komponen `LeaveRequestModal` pada Langkah 1 dan Langkah 2.
+ */
 const formatSessionDate = (date: string): string => {
   const parsed = new Date(`${date}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return date;
@@ -57,6 +63,12 @@ const formatSessionDate = (date: string): string => {
   });
 };
 
+/**
+ * Memformat ukuran berkas dari satuan byte menjadi `B`, `KB`, atau `MB`.
+ * - Tugas: Mengonversi angka ukuran file lampiran menjadi label ukuran yang ringkas.
+ * - Mengurus: Kalkulasi konversi unit byte untuk daftar file lampiran.
+ * - Berkaitan dengan: Daftar file terlampir di dalam `LeaveRequestModal`.
+ */
 const formatFileSize = (bytes?: number): string => {
   if (!bytes || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -67,6 +79,12 @@ const formatFileSize = (bytes?: number): string => {
 const MAX_FILES = 3;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
+/**
+ * Modal wizard 2 langkah bagi mahasiswa untuk mengajukan izin ketidakhadiran praktikum.
+ * - Tugas: Memandu pemilihan sesi praktikum (Langkah 1), pengisian alasan, serta unggah dokumen pendukung opsional (Langkah 2).
+ * - Mengurus: State langkah wizard, pencarian sesi, alasan izin, daftar file lokal, proses upload ke Firebase Storage, dan rollback jika submit gagal.
+ * - Berkaitan dengan: `AppContext`, `storageService` (`uploadLeaveAttachment`, `deleteLeaveAttachmentFile`), `expo-document-picker`, dan fitur izin mahasiswa.
+ */
 const LeaveRequestModal = ({
   visible,
   sessions,
@@ -106,6 +124,12 @@ const LeaveRequestModal = ({
     );
   }, [sessions, sessionSearch]);
 
+  /**
+   * Menutup modal pengajuan izin dan mereset seluruh state formulir ke kondisi awal.
+   * - Tugas: Mengembalikan step ke 1, menghapus pilihan sesi, alasan, daftar file, dan pesan error.
+   * - Mengurus: Penjagaan agar modal tidak tertutup saat proses submit atau upload berlangsung, lalu memanggil `onClose`.
+   * - Berkaitan dengan: Tombol tutup, tombol Batal, dan backdrop modal pada `LeaveRequestModal`.
+   */
   const handleClose = () => {
     if (submitting || uploadingFiles) return;
     setStep(1);
@@ -117,6 +141,12 @@ const LeaveRequestModal = ({
     onClose();
   };
 
+  /**
+   * Berpindah dari Langkah 1 (Pilih Sesi) ke Langkah 2 (Detail Izin) setelah validasi.
+   * - Tugas: Memastikan mahasiswa sudah memilih sesi praktikum sebelum melanjutkan ke pengisian alasan.
+   * - Mengurus: State `errorMessage` dan `step`.
+   * - Berkaitan dengan: Tombol "Lanjutkan ke Detail Izin" pada `LeaveRequestModal`.
+   */
   const handleNextToStep2 = () => {
     if (!selectedSessionId) {
       setErrorMessage('Silakan pilih salah satu sesi praktikum terlebih dahulu.');
@@ -126,6 +156,12 @@ const LeaveRequestModal = ({
     setStep(2);
   };
 
+  /**
+   * Mengembalikan tampilan wizard dari Langkah 2 ke Langkah 1 untuk mengganti sesi.
+   * - Tugas: Membersihkan pesan error dan mengubah `step` kembali ke 1 jika tidak sedang mengirim/mengunggah.
+   * - Mengurus: State `errorMessage` dan `step`.
+   * - Berkaitan dengan: Tombol "Ganti Sesi" dan "Kembali" pada `LeaveRequestModal`.
+   */
   const handleBackToStep1 = () => {
     if (submitting || uploadingFiles) return;
     setErrorMessage('');
@@ -133,6 +169,12 @@ const LeaveRequestModal = ({
   };
 
   // Pilih file dokumen menggunakan expo-document-picker
+  /**
+   * Membuka pemilih dokumen perangkat untuk menambahkan berkas lampiran pendukung izin.
+   * - Tugas: Memilih file PDF/JPG/PNG menggunakan `DocumentPicker`, memvalidasi batas jumlah (maks 3), ukuran (maks 10 MB), dan duplikasi nama.
+   * - Mengurus: State `files` dan `errorMessage`.
+   * - Berkaitan dengan: `expo-document-picker` dan tombol "Pilih File" di `LeaveRequestModal`.
+   */
   const handlePickFile = async () => {
     if (files.length >= MAX_FILES) {
       setErrorMessage(`Batas maksimal adalah ${MAX_FILES} berkas lampiran.`);
@@ -181,10 +223,22 @@ const LeaveRequestModal = ({
     }
   };
 
+  /**
+   * Menghapus satu berkas lampiran dari daftar file yang akan diunggah.
+   * - Tugas: Menyaring keluar item file berdasarkan `fileId` dari state `files`.
+   * - Mengurus: State daftar berkas lokal `files`.
+   * - Berkaitan dengan: Tombol ikon hapus pada setiap item lampiran di `LeaveRequestModal`.
+   */
   const handleRemoveFile = (fileId: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== fileId));
   };
 
+  /**
+   * Memvalidasi formulir, mengunggah lampiran ke Storage, dan mengirimkan pengajuan izin.
+   * - Tugas: Mengunggah setiap file ke Firebase Storage lalu memanggil `onSubmit`, serta membersihkan file terunggah jika proses gagal.
+   * - Mengurus: State `uploadingFiles`, `errorMessage`, metadata lampiran, dan pemanggilan `handleClose` saat sukses.
+   * - Berkaitan dengan: `uploadLeaveAttachment`, `deleteLeaveAttachmentFile`, dan callback `onSubmit` di `LeaveRequestModal`.
+   */
   const handleSubmit = async () => {
     setErrorMessage('');
 

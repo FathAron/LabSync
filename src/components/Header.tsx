@@ -10,6 +10,11 @@ import { NotificationModal } from './NotificationModal';
 import { ProfileModal } from './ProfileModal';
 import { NotificationPermissionBanner } from './NotificationPermissionBanner';
 
+/**
+ * Tugas: Mengambil maksimal dua huruf inisial kapital dari nama lengkap pengguna.
+ * Mengurus: Pemrosesan string nama menjadi teks inisial fallback untuk avatar.
+ * Berkaitan dengan: Komponen `Header` saat `currentUser.avatar` tidak tersedia.
+ */
 const getInitials = (name: string): string => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -18,6 +23,11 @@ const getInitials = (name: string): string => {
   return (first + last).toUpperCase();
 };
 
+/**
+ * Tugas: Menampilkan header utama aplikasi beserta indikator sesi aktif, tombol notifikasi, avatar profil, dan banner gangguan sinkronisasi.
+ * Mengurus: State lokal visibilitas modal (`notificationVisible`, `profileVisible`), penghitungan `activeSessions` sesuai scope peran pengguna, serta pembacaan `AppContext` dan `usePracticum`.
+ * Berkaitan dengan: `AppContext`, hook `usePracticum`, `classUtils`, `NotificationPermissionBanner`, `NotificationModal`, dan `ProfileModal`.
+ */
 export const Header = () => {
   const insets = useSafeAreaInsets();
   const { currentUser, currentRole, syncError, setSyncError } = useApp();

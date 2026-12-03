@@ -3,6 +3,12 @@ export interface ParsedLabSyncQr {
   qrToken: string;
 }
 
+/**
+ * Mem-parsing string mentah hasil pemindaian QR Code presensi LabSync.
+ * - Tugas: Mendukung format deep link (`labsync://attendance?...`) maupun JSON untuk mengekstrak `sessionId` dan `qrToken`.
+ * - Mengurus: Validasi panjang input, host/path URL, struktur JSON, dan panjang minimum token (>= 16 karakter).
+ * - Berkaitan dengan: Layar pemindai QR presensi mahasiswa dan format payload yang diterbitkan `AssistantQrSessionView`.
+ */
 export const parseLabSyncQrPayload = (rawInput: string): ParsedLabSyncQr | null => {
   if (typeof rawInput !== 'string') return null;
   const trimmed = rawInput.trim();

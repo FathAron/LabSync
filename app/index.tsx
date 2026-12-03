@@ -4,6 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../src/context/AppContext';
 import { colors, radius, spacing } from '../src/styles/theme';
 
+/**
+ * Komponen rute root (`/`) sebagai gerbang awal pengalihan halaman aplikasi.
+ * - Tugas: Menampilkan splash loading saat autentikasi dimuat, lalu mengarahkan pengguna ke halaman welcome, student, atau assistant.
+ * - Mengurus: Kondisi `authLoading`, `currentUser`, dan `currentRole` untuk menentukan `<Redirect />`.
+ * - Berkaitan dengan: `useApp` (`AppContext`), `expo-router` (`Redirect`), serta rute `/(auth)/welcome`, `/student`, dan `/assistant`.
+ */
 const IndexRoute = () => {
   const { authLoading, currentUser, currentRole } = useApp();
 

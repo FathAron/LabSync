@@ -87,11 +87,21 @@ interface StoredPlaceholderState {
   transactions: PaymentTransaction[];
 }
 
+/**
+ * Memformat angka nominal denda menjadi string mata uang Rupiah (`Rp ...`).
+ * - **Mengurus**: Sanitasi nilai numerik `amount` dan pemformatan lokal `id-ID`.
+ * - **Berkaitan dengan**: Tampilan tagihan dan riwayat transaksi pembayaran denda praktikan.
+ */
 export const formatIDR = (amount: number): string => {
   const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
   return `Rp ${safe.toLocaleString('id-ID')}`;
 };
 
+/**
+ * Membuat data awal placeholder tagihan (`invoices`) dan transaksi (`transactions`) untuk praktikan tertentu.
+ * - **Mengurus**: Pembentukan state demo `StoredPlaceholderState` dengan status `UNPAID`, `FAILED`, dan `PAID`.
+ * - **Berkaitan dengan**: `useFinesPlaceholder` dan profil `UserProfile` mahasiswa.
+ */
 const createInitialPlaceholderState = (
   student: UserProfile
 ): StoredPlaceholderState => {
@@ -219,6 +229,11 @@ const createInitialPlaceholderState = (
  * Tinggal diganti ke `useFines()` dari `src/hooks/useFines.ts` ketika
  * backend Midtrans Sandbox (Naufal) sudah tersedia.
  */
+/**
+ * Hook placeholder persisten (AsyncStorage) untuk mengelola tagihan denda dan simulasi transaksi Midtrans Sandbox.
+ * - **Mengurus**: State lokal `invoices`, `transactions`, `loading`, serta persistensi data per mahasiswa ke `AsyncStorage`.
+ * - **Berkaitan dengan**: `MidtransCheckoutModal`, `useFines` (versi backend asli), dan modul fitur pembayaran praktikan.
+ */
 export const useFinesPlaceholder = (
   student: UserProfile | null
 ): UseFinesPlaceholderResult => {
@@ -231,6 +246,11 @@ export const useFinesPlaceholder = (
   const studentId = student?.uid ?? '';
   const storageKey = studentId ? `${STORAGE_KEY_PREFIX}${studentId}` : '';
 
+  /**
+   * Menyimpan state tagihan dan transaksi terbaru ke React state sekaligus ke `AsyncStorage`.
+   * - **Mengurus**: Pembaruan `state` dan penulisan JSON ke `storageKey` di penyimpanan lokal perangkat.
+   * - **Berkaitan dengan**: `createCheckoutTransaction`, `simulateWebhookResult`, dan `resetPlaceholderData`.
+   */
   const persistState = useCallback(
     async (next: StoredPlaceholderState) => {
       setState(next);
@@ -290,6 +310,11 @@ export const useFinesPlaceholder = (
     };
   }, [student, storageKey]);
 
+  /**
+   * Membuat transaksi checkout placeholder baru untuk tagihan tertentu dan mengubah status tagihan menjadi `PENDING`.
+   * - **Mengurus**: Validasi tagihan, pembuatan `PaymentTransaction` dummy, dan penyimpanan state baru.
+   * - **Berkaitan dengan**: `MidtransCheckoutModal` melalui prop `createCheckoutTransaction` dan `persistState`.
+   */
   const createCheckoutTransaction = useCallback(
     async (
       invoiceId: string
@@ -356,6 +381,11 @@ export const useFinesPlaceholder = (
     [persistState, state]
   );
 
+  /**
+   * Mensimulasikan hasil callback/webhook Midtrans (`success` atau `failed`) pada transaksi dan tagihan terkait.
+   * - **Mengurus**: Pembaruan status `PaymentTransaction` dan `FineInvoice` (`PAID` atau `FAILED`) di state lokal.
+   * - **Berkaitan dengan**: `persistState` dan fitur pengujian alur pembayaran tanpa backend.
+   */
   const simulateWebhookResult = useCallback(
     async (
       orderId: string,
@@ -415,6 +445,11 @@ export const useFinesPlaceholder = (
     [persistState, state]
   );
 
+  /**
+   * Mengambil status terkini dari transaksi tertentu pada state lokal placeholder.
+   * - **Mengurus**: Pencarian objek `PaymentTransaction` berdasarkan `orderId` dan pengembalian `ApiResponse`.
+   * - **Berkaitan dengan**: `MidtransCheckoutModal` saat pengguna menekan tombol sinkronisasi status pembayaran.
+   */
   const syncTransactionStatus = useCallback(
     async (orderId: string): Promise<ApiResponse<PaymentTransaction>> => {
       const tx = state.transactions.find((item) => item.orderId === orderId);
@@ -437,6 +472,11 @@ export const useFinesPlaceholder = (
     [state.transactions]
   );
 
+  /**
+   * Mengembalikan seluruh data tagihan dan transaksi placeholder milik praktikan ke kondisi awal demo.
+   * - **Mengurus**: Pembuatan ulang `StoredPlaceholderState` awal dan penyimpanannya ke `AsyncStorage`.
+   * - **Berkaitan dengan**: `createInitialPlaceholderState` dan `persistState`.
+   */
   const resetPlaceholderData = useCallback(async () => {
     if (!student) return;
     const initial = createInitialPlaceholderState(student);

@@ -15,6 +15,12 @@ type WebViewComponent = React.ComponentType<
   WebViewProps & { ref?: React.Ref<WebViewType> }
 >;
 
+/**
+ * Memuat komponen `WebView` dari `react-native-webview` secara dinamis khusus platform native.
+ * - Tugas: Menghindari error import modul native saat aplikasi dijalankan di platform web.
+ * - Mengurus: Resolusi komponen `WebView` pada runtime Android/iOS.
+ * - Berkaitan dengan: `LabGeofenceMapPreview` dan library `react-native-webview`.
+ */
 const loadWebViewComponent = (): WebViewComponent | null => {
   if (Platform.OS === 'web') {
     return null;
@@ -42,7 +48,10 @@ interface LabGeofenceMapPreviewProps {
 }
 
 /**
- * Pratinjau mini peta OSM untuk membantu Aslab memverifikasi pin lokasi & lingkaran radius geofencing lab.
+ * Pratinjau mini peta OSM untuk membantu Aslab memverifikasi pin lokasi dan lingkaran radius geofencing lab.
+ * - Tugas: Merender peta interaktif (iframe di web / WebView di native) dan menyinkronkan titik koordinat serta radius secara realtime.
+ * - Mengurus: State `mapReady`, referensi `webViewRef`/`webIframeRef`, serta validasi koordinat via `hasValidGeoCoordinates`.
+ * - Berkaitan dengan: `LaboratoryManagementModal`, `osmMapHtml`, dan `mapFilterUtils`.
  */
 const LabGeofenceMapPreview: React.FC<LabGeofenceMapPreviewProps> = ({
   name,

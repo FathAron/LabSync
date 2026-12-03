@@ -82,6 +82,12 @@ type AslabLaboratoriesResult =
     asprakLoading: boolean;
   };
 
+/**
+ * Custom hook untuk mengelola data laboratorium, daftar Asprak, serta distribusi praktikan dan asisten antar laboratorium.
+ * - Tugas: Menyediakan daftar laboratorium dan Asprak secara real-time beserta seluruh aksi CRUD laboratorium dan penugasan anggota.
+ * - Mengurus: State `snapshot`, `asprakSnapshot`, serta sinkronisasi Firestore untuk laboratorium dan pengguna Asprak.
+ * - Berkaitan dengan: `AppContext` (`useApp`), `laboratoryService`, `AssistantView`, dan `LaboratoryManagementModal`.
+ */
 export const useLaboratories = (): AslabLaboratoriesResult => {
   const { currentUser, reportError } = useApp();
 
@@ -196,6 +202,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     (asprakSnapshot.userId !== currentUser.uid ||
       !asprakSnapshot.loaded);
 
+  /**
+   * Menjalankan aksi asynchronous layanan laboratorium dan melaporkan error secara terpusat.
+   * - Tugas: Menunggu hasil `Promise<ApiResponse<T>>` dan memanggil `reportError` jika `result.ok` bernilai `false`.
+   * - Mengurus: Penanganan error hasil operasi database/API laboratorium.
+   * - Berkaitan dengan: `reportError` dari `AppContext` dan seluruh fungsi aksi di `useLaboratories`.
+   */
   const runAction = useCallback(
     async <T,>(
       action: Promise<ApiResponse<T>>
@@ -211,12 +223,24 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [reportError]
   );
 
+  /**
+   * Membuat data laboratorium baru di Firestore.
+   * - Tugas: Meneruskan input pembuatan laboratorium bersama `currentUser` ke `createLaboratoryService`.
+   * - Mengurus: Pembuatan dokumen laboratorium baru melalui API layanan laboratorium.
+   * - Berkaitan dengan: `laboratoryService` (`createLaboratory`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const createLaboratory = useCallback(
     (input: CreateLaboratoryInput) =>
       runAction(createLaboratoryService(input, currentUser)),
     [currentUser, runAction]
   );
 
+  /**
+   * Memperbarui data laboratorium yang sudah ada.
+   * - Tugas: Mengirim perubahan parsial (`patch`) laboratorium berdasarkan `laboratoryId` ke `updateLaboratoryService`.
+   * - Mengurus: Pembaruan dokumen laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`updateLaboratory`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const updateLaboratory = useCallback(
     (
       laboratoryId: string,
@@ -232,6 +256,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menghapus data laboratorium dari Firestore.
+   * - Tugas: Memanggil `deleteLaboratoryService` untuk menghapus laboratorium sesuai `laboratoryId`.
+   * - Mengurus: Penghapusan dokumen laboratorium melalui layanan Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`deleteLaboratory`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const deleteLaboratory = useCallback(
     (laboratoryId: string) =>
       runAction(
@@ -240,6 +270,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menugaskan seorang praktikan ke dalam laboratorium tertentu.
+   * - Tugas: Memanggil `assignStudentToLaboratoryService` untuk mengaitkan `studentUid` dengan `laboratoryId`.
+   * - Mengurus: Relasi keanggotaan praktikan pada data laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`assignStudentToLaboratory`), `runAction`, `LaboratoryManagementModal`, dan `BulkInsertModal`.
+   */
   const assignStudentToLaboratory = useCallback(
     (laboratoryId: string, studentUid: string) =>
       runAction(
@@ -252,6 +288,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menghapus penugasan seorang praktikan dari laboratorium tertentu.
+   * - Tugas: Memanggil `removeStudentFromLaboratoryService` untuk melepas `studentUid` dari `laboratoryId`.
+   * - Mengurus: Penghapusan relasi praktikan pada data laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`removeStudentFromLaboratory`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const removeStudentFromLaboratory = useCallback(
     (laboratoryId: string, studentUid: string) =>
       runAction(
@@ -264,6 +306,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Memindahkan seorang praktikan dari satu laboratorium ke laboratorium tujuan.
+   * - Tugas: Memanggil `moveStudentBetweenLaboratoriesService` dengan ID lab asal, lab tujuan, dan `studentUid`.
+   * - Mengurus: Pemindahan relasi keanggotaan praktikan antar laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`moveStudentBetweenLaboratories`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const moveStudentBetweenLaboratories = useCallback(
     (
       sourceLaboratoryId: string,
@@ -281,6 +329,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menugaskan seorang asisten (Asprak) ke laboratorium tertentu.
+   * - Tugas: Memanggil `assignAssistantToLaboratoryService` untuk menambahkan `assistantUid` ke `laboratoryId`.
+   * - Mengurus: Relasi penugasan asisten pada data laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`assignAssistantToLaboratory`), `runAction`, `LaboratoryManagementModal`, dan `BulkInsertModal`.
+   */
   const assignAssistantToLaboratory = useCallback(
     (laboratoryId: string, assistantUid: string) =>
       runAction(
@@ -293,6 +347,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menghapus penugasan seorang asisten dari laboratorium tertentu.
+   * - Tugas: Memanggil `removeAssistantFromLaboratoryService` untuk melepas `assistantUid` dari `laboratoryId`.
+   * - Mengurus: Penghapusan relasi asisten pada data laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`removeAssistantFromLaboratory`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const removeAssistantFromLaboratory = useCallback(
     (laboratoryId: string, assistantUid: string) =>
       runAction(
@@ -305,6 +365,12 @@ export const useLaboratories = (): AslabLaboratoriesResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Memindahkan penugasan seorang asisten dari satu laboratorium ke laboratorium lain.
+   * - Tugas: Memanggil `moveAssistantBetweenLaboratoriesService` dengan ID lab asal, lab tujuan, dan `assistantUid`.
+   * - Mengurus: Pemindahan relasi asisten antar laboratorium di Firestore.
+   * - Berkaitan dengan: `laboratoryService` (`moveAssistantBetweenLaboratories`), `runAction`, dan `LaboratoryManagementModal`.
+   */
   const moveAssistantBetweenLaboratories = useCallback(
     (
       sourceLaboratoryId: string,

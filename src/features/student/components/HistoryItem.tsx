@@ -9,6 +9,13 @@ import StatusBadge from '../../../components/StatusBadge';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
+/**
+ * Menampilkan satu baris detail riwayat kehadiran dengan ikon dan teks.
+ *
+ * - **Tugas**: Merender ikon kecil di samping teks informasi riwayat (tanggal, jam, ruangan, atau catatan).
+ * - **Mengurus**: Tampilan UI baris detail pada kartu riwayat.
+ * - **Berkaitan dengan**: Komponen `HistoryItem` dan ikon `Ionicons`.
+ */
 const Row = ({ icon, text }: { icon: IconName; text: string }) => (
   <View style={styles.row}>
     <Ionicons
@@ -21,6 +28,13 @@ const Row = ({ icon, text }: { icon: IconName; text: string }) => (
   </View>
 );
 
+/**
+ * Kartu item untuk menampilkan satu entri riwayat presensi praktikan.
+ *
+ * - **Tugas**: Menampilkan nama mata kuliah, modul, badge status kehadiran, waktu hadir, keterlambatan, ruangan, dan catatan.
+ * - **Mengurus**: Data `record` (`AttendanceInfo`) dan `session` (`SessionInfo`) dari `HistoryEntry` menjadi tampilan kartu.
+ * - **Berkaitan dengan**: `Row`, `StatusBadge`, `formatDateID`, `formatTimeWIB`, dan `formatDisplayClass`.
+ */
 const HistoryItem = ({ record, session }: HistoryEntry) => {
   const title = session ? session.courseName : 'Sesi Praktikum';
   const subtitle = session

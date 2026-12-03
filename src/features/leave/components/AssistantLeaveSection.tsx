@@ -26,6 +26,12 @@ interface AssistantLeaveSectionProps {
   restrictToScope?: boolean;
 }
 
+/**
+ * Memformat string tanggal ISO menjadi format tanggal dan waktu lokal Indonesia.
+ * - Tugas: Mengonversi timestamp pengajuan izin menjadi string `id-ID` yang ringkas dan mudah dibaca.
+ * - Mengurus: Validasi objek `Date` dan pemformatan tanggal/jam lokal.
+ * - Berkaitan dengan: Kartu daftar pengajuan izin di `AssistantLeaveSection`.
+ */
 const formatDate = (value: string): string => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -39,6 +45,12 @@ const formatDate = (value: string): string => {
   });
 };
 
+/**
+ * Bagian tampilan manajemen pengajuan izin praktikan untuk asisten praktikum.
+ * - Tugas: Menampilkan daftar pengajuan izin, filter status, prediksi kategori AI, dan membuka modal pemeriksaan izin.
+ * - Mengurus: State filter status (`ALL`/`PENDING`/`APPROVED`/`REJECTED`), `selectedRequest`, serta pemfilteran ruang lingkup sesi/kelas asisten.
+ * - Berkaitan dengan: Hook `useLeave`, `LeaveReviewModal`, `StatusBadge`, dan dashboard/tab asisten.
+ */
 const AssistantLeaveSection: React.FC<AssistantLeaveSectionProps> = ({
   allowedSessionIds,
   allowedClassCodes,
@@ -79,6 +91,12 @@ const AssistantLeaveSection: React.FC<AssistantLeaveSectionProps> = ({
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
 
+  /**
+   * Meneruskan keputusan pemeriksaan izin (disetujui/ditolak) beserta catatan ke service izin.
+   * - Tugas: Memvalidasi keberadaan `selectedRequest` lalu memanggil `reviewLeaveRequest`.
+   * - Mengurus: Pembaruan status `LeaveRequest` melalui hook `useLeave` dan pengembalian `ApiResponse`.
+   * - Berkaitan dengan: `LeaveReviewModal` (`onReview`) dan `reviewLeaveRequest` dari `useLeave`.
+   */
   const handleReview = async (
     decision: 'APPROVED' | 'REJECTED',
     notes: string

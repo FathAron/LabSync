@@ -28,6 +28,12 @@ const HIGHLIGHTS: {
   },
 ];
 
+/**
+ * Komponen layar sambutan awal aplikasi LabSync sebelum pengguna masuk atau mendaftar.
+ * - Tugas: Menampilkan identitas merek, ringkasan fitur utama, serta tombol navigasi ke halaman login dan registrasi.
+ * - Mengurus: Tata letak responsif dengan `useSafeAreaInsets` dan navigasi antar rute autentikasi.
+ * - Berkaitan dengan: `expo-router` (`Link`, `useRouter`), `AppButton`, dan rute `/(auth)/login` serta `/(auth)/register`.
+ */
 export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();

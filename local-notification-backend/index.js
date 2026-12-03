@@ -38,15 +38,30 @@ const STALE_SENDING_LOCK_MS = 5 * 60 * 1000;
 let db;
 let adminAuth;
 
+/**
+ * Mengubah objek error atau nilai apa pun menjadi pesan string yang aman untuk log.
+ * - Tugas: Mengambil `error.message` jika bertipe `Error`, atau mengonversi ke string.
+ * - Mengurus: Format pesan error di seluruh modul backend notifikasi.
+ * - Berkaitan dengan: Logging error pada watcher Firestore dan pengiriman push Expo.
+ */
 const errorMessage = (error) =>
   error instanceof Error ? error.message : String(error);
 
+/**
+ * Memvalidasi apakah string merupakan format Expo Push Token yang sah.
+ * - Tugas: Menguji kecocokan string terhadap pola `ExpoPushToken[...]` atau `ExponentPushToken[...]`.
+ * - Mengurus: Filter token perangkat sebelum pengiriman notifikasi.
+ * - Berkaitan dengan: `getTokensFromUser` di `local-notification-backend/index.js`.
+ */
 const isExpoToken = (token) =>
   typeof token === 'string' &&
   /^(Expo(nent)?PushToken)\[[^\]]+\]$/.test(token.trim());
 
 /**
  * Mencoba membaca file env jika belum diatur di environment sistem.
+ * - Tugas: Memuat pasangan key-value dari `.env` lokal atau root ke `process.env` tanpa menimpa variabel yang sudah ada.
+ * - Mengurus: Variabel lingkungan (`process.env`, termasuk fallback `FIREBASE_PROJECT_ID`).
+ * - Berkaitan dengan: `initializeFirebase` di `local-notification-backend/index.js`.
  */
 const tryLoadEnvFiles = () => {
   const candidateFiles = [
@@ -83,6 +98,9 @@ const tryLoadEnvFiles = () => {
 
 /**
  * Mencari kredensial service account JSON jika tersedia di folder atau env.
+ * - Tugas: Memeriksa path dari environment variable atau nama file JSON umum lalu mem-parsing isinya.
+ * - Mengurus: Pembacaan file kredensial Firebase Admin SDK.
+ * - Berkaitan dengan: `initializeFirebase` di `local-notification-backend/index.js`.
  */
 const findServiceAccount = () => {
   const envPath =
@@ -126,6 +144,12 @@ const findServiceAccount = () => {
   return null;
 };
 
+/**
+ * Menginisialisasi Firebase Admin SDK beserta instance Firestore dan Auth.
+ * - Tugas: Memuat file env, memilih kredensial Service Account atau ADC, menginisialisasi app Firebase jika belum ada, dan mengisi `db` serta `adminAuth`.
+ * - Mengurus: Instance global `db` (Firestore) dan `adminAuth` (Firebase Auth).
+ * - Berkaitan dengan: `tryLoadEnvFiles`, `findServiceAccount`, dan `start()` di `local-notification-backend/index.js`.
+ */
 const initializeFirebase = () => {
   tryLoadEnvFiles();
 
@@ -162,6 +186,9 @@ const initializeFirebase = () => {
 
 /**
  * Mengambil push token aktif untuk satu akun praktikan.
+ * - Tugas: Membaca subkoleksi `pushTokens` yang aktif serta fallback field token langsung pada dokumen user.
+ * - Mengurus: Data token Expo dari Firestore `users/{uid}/pushTokens` dan `users/{uid}`.
+ * - Berkaitan dengan: `isExpoToken`, `getTokensForClassNames`, dan `getTokensForStudent`.
  */
 const getTokensFromUser = async (userDoc) => {
   const userRef = userDoc.ref || db.collection('users').doc(userDoc.id);
@@ -190,6 +217,9 @@ const getTokensFromUser = async (userDoc) => {
 
 /**
  * Mengambil push tokens untuk seluruh praktikan yang cocok dengan kelas target.
+ * - Tugas: Memfilter user non-asisten yang kelasnya cocok dengan `classNames`, lalu mengumpulkan token unik yang valid.
+ * - Mengurus: Koleksi Firestore `users` dan deduplikasi daftar push token penerima.
+ * - Berkaitan dengan: `isClassMatching`, `getTokensFromUser`, `handleSessionOpened`, dan `handleSessionScheduleChanged`.
  */
 const getTokensForClassNames = async (classNames) => {
   const targetClasses = (classNames || [])
@@ -246,6 +276,12 @@ const getTokensForClassNames = async (classNames) => {
   return tokens;
 };
 
+/**
+ * Mengambil daftar push token aktif untuk satu mahasiswa berdasarkan UID.
+ * - Tugas: Membaca dokumen user di Firestore, memastikan bukan asisten, lalu memanggil `getTokensFromUser`.
+ * - Mengurus: Data token notifikasi per individu di koleksi `users`.
+ * - Berkaitan dengan: `getTokensFromUser`, `handleLeaveReviewed`, `handleFineCreated`, dan `paymentServer.js`.
+ */
 const getTokensForStudent = async (uid) => {
   if (!uid) return [];
 
@@ -259,6 +295,9 @@ const getTokensForStudent = async (uid) => {
 
 /**
  * Melakukan pengecekan Expo Push Receipts untuk memverifikasi penerimaan oleh FCM/APNs.
+ * - Tugas: Mengirim daftar `ticketIds` ke endpoint `EXPO_RECEIPTS_URL` dan menghitung jumlah terkirim serta gagal.
+ * - Mengurus: Komunikasi HTTP ke layanan Expo Receipts dan pelaporan status pengiriman.
+ * - Berkaitan dengan: `sendExpoPush` di `local-notification-backend/index.js`.
  */
 const verifyExpoReceipts = async (ticketIds) => {
   if (!ticketIds || ticketIds.length === 0) {
@@ -317,6 +356,9 @@ const verifyExpoReceipts = async (ticketIds) => {
 /**
  * Memisahkan batch token berdasarkan kelompok `experienceId` dari respons error Expo
  * `PUSH_TOO_MANY_EXPERIENCE_IDS` agar satu project token tidak menggagalkan project lain.
+ * - Tugas: Mengelompokkan token penerima berdasarkan peta `details` error dari Expo.
+ * - Mengurus: Struktur array batch token pengiriman push notification.
+ * - Berkaitan dengan: `sendExpoPushBatch` di `local-notification-backend/index.js`.
  */
 const splitBatchByExperienceIds = (batch, details = {}) => {
   const tokenToGroup = new Map();
@@ -345,6 +387,9 @@ const splitBatchByExperienceIds = (batch, details = {}) => {
 
 /**
  * Mengirim satu batch pesan Expo Push dan memproses tiket per token.
+ * - Tugas: Mengirim payload ke `EXPO_PUSH_URL`, memecah batch jika terjadi campuran `experienceId`, serta menonaktifkan token `DeviceNotRegistered` di Firestore.
+ * - Mengurus: API Expo Push Service dan status `enabled` pada dokumen `pushTokens` di Firestore.
+ * - Berkaitan dengan: `splitBatchByExperienceIds` dan `sendExpoPush`.
  */
 const sendExpoPushBatch = async (batch, notification, allowSplit = true) => {
   const messages = batch.map((item) => ({
@@ -472,6 +517,9 @@ const sendExpoPushBatch = async (batch, notification, allowSplit = true) => {
 
 /**
  * Mengirim notifikasi ke Expo Push Service dengan format payload Android yang optimal.
+ * - Tugas: Membagi daftar token menjadi batch maksimal `MAX_MESSAGES_PER_REQUEST`, mengirimkannya, lalu memverifikasi receipt setelah jeda singkat.
+ * - Mengurus: Pengiriman batch push notification dan agregasi hasil `accepted`/`failed`.
+ * - Berkaitan dengan: `sendExpoPushBatch`, `verifyExpoReceipts`, dan `dispatchNotification`.
  */
 const sendExpoPush = async (tokens, notification) => {
   let accepted = 0;
@@ -510,6 +558,12 @@ const sendExpoPush = async (tokens, notification) => {
   return { accepted, failed, errors };
 };
 
+/**
+ * Mengelola pengiriman notifikasi secara idempoten menggunakan dokumen pengunci di Firestore.
+ * - Tugas: Mengklaim event di koleksi `notificationDispatches` via transaksi, menyelesaikan daftar penerima, mengirim push via Expo, dan mencatat status akhir (`SENT`, `PARTIAL`, `NO_RECIPIENTS`, atau `FAILED`).
+ * - Mengurus: Koleksi Firestore `notificationDispatches` dan siklus hidup pengiriman notifikasi.
+ * - Berkaitan dengan: `sendExpoPush`, `handleSessionOpened`, `handleSessionScheduleChanged`, `handleLeaveReviewed`, `handleFineCreated`, dan `paymentServer.js`.
+ */
 const dispatchNotification = async (event) => {
   const ref = db.collection(DISPATCH_COLLECTION).doc(event.eventId);
   const claimed = await db.runTransaction(async (transaction) => {
@@ -604,6 +658,12 @@ const dispatchNotification = async (event) => {
   }
 };
 
+/**
+ * Membuat kunci string unik dari timestamp pembaruan dokumen Firestore.
+ * - Tugas: Mengambil detik-nanodetik atau milidetik dari `documentSnapshot.updateTime`.
+ * - Mengurus: Penanda versi pembaruan dokumen untuk ID event idempoten.
+ * - Berkaitan dengan: `watchSessions`, `makeSessionOpenedEventId`, dan `makeScheduleEventId`.
+ */
 const getUpdateTimeKey = (documentSnapshot) => {
   const updateTime = documentSnapshot.updateTime;
 
@@ -621,6 +681,12 @@ const getUpdateTimeKey = (documentSnapshot) => {
   );
 };
 
+/**
+ * Mengirim notifikasi push saat sesi praktikum dibuka (berstatus `ACTIVE`).
+ * - Tugas: Menyusun daftar kelas kandidat dan memicu `dispatchNotification` bertipe `SESSION_OPENED`.
+ * - Mengurus: Event notifikasi pembukaan sesi dan resolusi token mahasiswa kelas terkait.
+ * - Berkaitan dengan: `watchSessions`, `getTokensForClassNames`, `makeSessionOpenedEventId`, dan `dispatchNotification`.
+ */
 const handleSessionOpened = async (sessionId, session, updateTimeMillis) => {
   const className = String(
     session.targetClassName || session.className || session.class || ''
@@ -658,6 +724,12 @@ const handleSessionOpened = async (sessionId, session, updateTimeMillis) => {
   });
 };
 
+/**
+ * Mengirim notifikasi push saat jadwal sesi praktikum baru dibuat atau diubah.
+ * - Tugas: Menentukan kelas terdampak melalui `getAffectedClassNames` dan mengirim notifikasi `SCHEDULE_CHANGED`.
+ * - Mengurus: Event notifikasi perubahan jadwal sesi.
+ * - Berkaitan dengan: `watchSessions`, `buildScheduleNotification`, `getTokensForClassNames`, dan `dispatchNotification`.
+ */
 const handleSessionScheduleChanged = async (
   sessionId,
   session,
@@ -685,6 +757,12 @@ const handleSessionScheduleChanged = async (
   });
 };
 
+/**
+ * Mengirim notifikasi push kepada praktikan saat pengajuan izinnya disetujui atau ditolak.
+ * - Tugas: Memeriksa keputusan `APPROVED`/`REJECTED` lalu memanggil `dispatchNotification` ke token praktikan terkait.
+ * - Mengurus: Event notifikasi `LEAVE_APPROVED` / `LEAVE_REJECTED`.
+ * - Berkaitan dengan: `watchLeaveRequests`, `getTokensForStudent`, dan `dispatchNotification`.
+ */
 const handleLeaveReviewed = async (leaveId, leave) => {
   const decision = normalize(leave.status);
   if (!['APPROVED', 'REJECTED'].includes(decision)) return;
@@ -714,6 +792,12 @@ const handleLeaveReviewed = async (leaveId, leave) => {
   });
 };
 
+/**
+ * Memantau perubahan koleksi `sessions` di Firestore secara real-time.
+ * - Tugas: Mendeteksi sesi baru atau pembaruan sesi (pembukaan sesi dan perubahan jadwal) dengan auto-reconnect jika listener error.
+ * - Mengurus: Listener `db.collection('sessions').onSnapshot`, cache `previousDocuments`, dan timer reconnect.
+ * - Berkaitan dengan: `handleSessionOpened`, `handleSessionScheduleChanged`, `notificationLogic.js`, dan `start()`.
+ */
 const watchSessions = () => {
   const previousDocuments = new Map();
   let initialized = false;
@@ -725,6 +809,12 @@ const watchSessions = () => {
     resolveReady = resolve;
   });
 
+  /**
+   * Mendaftarkan ulang listener `onSnapshot` pada koleksi `sessions`.
+   * - Tugas: Menghapus listener lama jika ada, lalu memasang listener baru untuk memproses perubahan dokumen sesi.
+   * - Mengurus: Lifecycle subscription Firestore `sessions` dan penanganan reconnect.
+   * - Berkaitan dengan: `watchSessions`, `shouldNotifySessionOpened`, dan `hasScheduleChanged`.
+   */
   const setupListener = () => {
     if (stopped) return;
     activeUnsubscribe?.();
@@ -832,6 +922,12 @@ const watchSessions = () => {
   };
 };
 
+/**
+ * Memantau perubahan koleksi `leaveRequests` di Firestore secara real-time.
+ * - Tugas: Mendeteksi peninjauan izin praktikum (`APPROVED`/`REJECTED`) serta memicu pembebasan denda jika disetujui.
+ * - Mengurus: Listener `db.collection('leaveRequests').onSnapshot`, cache `previousDocuments`, dan timer reconnect.
+ * - Berkaitan dengan: `handleLeaveReviewed`, `handleApprovedLeaveExemption` (`lateDetectionEngine.js`), dan `start()`.
+ */
 const watchLeaveRequests = () => {
   const previousDocuments = new Map();
   let initialized = false;
@@ -843,6 +939,12 @@ const watchLeaveRequests = () => {
     resolveReady = resolve;
   });
 
+  /**
+   * Mendaftarkan ulang listener `onSnapshot` pada koleksi `leaveRequests`.
+   * - Tugas: Memasang listener Firestore untuk memproses status izin yang baru ditinjau dan pembebasan denda.
+   * - Mengurus: Lifecycle subscription Firestore `leaveRequests`.
+   * - Berkaitan dengan: `watchLeaveRequests`, `shouldNotifyLeaveReviewed`, dan `handleApprovedLeaveExemption`.
+   */
   const setupListener = () => {
     if (stopped) return;
     activeUnsubscribe?.();
@@ -923,6 +1025,12 @@ const watchLeaveRequests = () => {
   };
 };
 
+/**
+ * Mengirim notifikasi push kepada praktikan ketika tagihan denda keterlambatan baru diterbitkan.
+ * - Tugas: Memastikan invoice berstatus `UNPAID` lalu memanggil `dispatchNotification` bertipe `FINE_CREATED`.
+ * - Mengurus: Event notifikasi tagihan denda baru dan resolusi token mahasiswa.
+ * - Berkaitan dengan: `watchFineInvoices`, `getTokensForStudent`, dan `dispatchNotification`.
+ */
 const handleFineCreated = async (invoiceId, invoice) => {
   if (!invoice || String(invoice.status || '').toUpperCase() !== 'UNPAID') {
     return;
@@ -952,6 +1060,12 @@ const handleFineCreated = async (invoiceId, invoice) => {
   });
 };
 
+/**
+ * Memantau dokumen presensi baru pada koleksi `attendance` di Firestore.
+ * - Tugas: Menjalankan evaluasi keterlambatan untuk setiap presensi baru agar denda otomatis terbuat jika melewati grace period.
+ * - Mengurus: Listener `db.collection('attendance').onSnapshot` dan timer reconnect.
+ * - Berkaitan dengan: `processAttendanceForFine` (`lateDetectionEngine.js`) dan `start()`.
+ */
 const watchAttendance = () => {
   let initialized = false;
   let stopped = false;
@@ -962,6 +1076,12 @@ const watchAttendance = () => {
     resolveReady = resolve;
   });
 
+  /**
+   * Mendaftarkan ulang listener `onSnapshot` pada koleksi `attendance`.
+   * - Tugas: Memasang listener untuk menangkap dokumen presensi bertipe `added` dan memproses denda keterlambatan.
+   * - Mengurus: Lifecycle subscription Firestore `attendance`.
+   * - Berkaitan dengan: `watchAttendance` dan `processAttendanceForFine`.
+   */
   const setupListener = () => {
     if (stopped) return;
     activeUnsubscribe?.();
@@ -1028,6 +1148,12 @@ const watchAttendance = () => {
   };
 };
 
+/**
+ * Memantau dokumen tagihan baru pada koleksi `fineInvoices` di Firestore.
+ * - Tugas: Memicu pengiriman notifikasi tagihan denda ketika dokumen `fineInvoices` baru ditambahkan.
+ * - Mengurus: Listener `db.collection('fineInvoices').onSnapshot` dan timer reconnect.
+ * - Berkaitan dengan: `handleFineCreated` dan `start()`.
+ */
 const watchFineInvoices = () => {
   let initialized = false;
   let stopped = false;
@@ -1038,6 +1164,12 @@ const watchFineInvoices = () => {
     resolveReady = resolve;
   });
 
+  /**
+   * Mendaftarkan ulang listener `onSnapshot` pada koleksi `fineInvoices`.
+   * - Tugas: Memasang listener untuk menangkap invoice baru (`added`) dan memanggil `handleFineCreated`.
+   * - Mengurus: Lifecycle subscription Firestore `fineInvoices`.
+   * - Berkaitan dengan: `watchFineInvoices` dan `handleFineCreated`.
+   */
   const setupListener = () => {
     if (stopped) return;
     activeUnsubscribe?.();
@@ -1091,6 +1223,12 @@ const watchFineInvoices = () => {
   };
 };
 
+/**
+ * Titik masuk utama untuk menjalankan backend notifikasi, pembayaran, dan presensi LabSync.
+ * - Tugas: Menginisialisasi Firebase, menyalakan seluruh watcher Firestore, menjalankan HTTP server pembayaran & presensi, serta menyiapkan graceful shutdown.
+ * - Mengurus: Siklus hidup seluruh watcher Firestore, `paymentServer`, rute `/api/attendance`, dan sinyal `SIGINT`/`SIGTERM`.
+ * - Berkaitan dengan: `initializeFirebase`, `createPaymentHttpServer` (`paymentServer.js`), dan `attachAttendanceRoutes` (`attendanceServer.js`).
+ */
 const start = async () => {
   const { projectId, authType } = initializeFirebase();
 
@@ -1154,6 +1292,12 @@ const start = async () => {
   console.log('[INFO] Existing sessions and leave requests will not be resent.');
 
   let shuttingDown = false;
+  /**
+   * Menghentikan seluruh listener Firestore dan menutup HTTP server secara bersih saat proses dihentikan.
+   * - Tugas: Memanggil `unsubscribe()` pada semua watcher dan menutup `paymentServer` sebelum keluar dengan kode 0.
+   * - Mengurus: Resource jaringan dan listener Firestore saat menerima `SIGINT` atau `SIGTERM`.
+   * - Berkaitan dengan: `start()` di `local-notification-backend/index.js`.
+   */
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;

@@ -55,9 +55,18 @@ export type VerifiedLocationResult =
       accuracyMeters: number | null;
     };
 
+/**
+ * - Tugas: Mengonversi nilai sudut dari derajat ke radian.
+ * - Mengurus: Perhitungan trigonometri koordinat geografis.
+ * - Berkaitan dengan: `calculateDistanceMeters`.
+ */
 const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
 
-/** Menghitung jarak geodesik dalam meter menggunakan rumus Haversine. */
+/**
+ * - Tugas: Menghitung jarak geodesik dalam meter antara dua titik koordinat menggunakan rumus Haversine.
+ * - Mengurus: Data koordinat latitude dan longitude asal dan tujuan.
+ * - Berkaitan dengan: `toRadians`, `practicumService.recordAttendance`, dan fitur geofencing laboratorium.
+ */
 export const calculateDistanceMeters = (
   from: Pick<Coordinates, 'latitude' | 'longitude'>,
   to: Pick<Coordinates, 'latitude' | 'longitude'>
@@ -75,6 +84,11 @@ export const calculateDistanceMeters = (
   return EARTH_RADIUS_METERS * c;
 };
 
+/**
+ * - Tugas: Memvalidasi bahwa pasangan nilai latitude dan longitude adalah angka finite dalam rentang koordinat bumi yang sah.
+ * - Mengurus: Validasi tipe dan batas koordinat (-90..90 dan -180..180).
+ * - Berkaitan dengan: `getVerifiedAttendanceLocation`, `practicumService.fetchLaboratoryLocation`, dan `practicumService.recordAttendance`.
+ */
 export const isValidCoordinatePair = (
   latitude: unknown,
   longitude: unknown
@@ -88,6 +102,11 @@ export const isValidCoordinatePair = (
   longitude >= -180 &&
   longitude <= 180;
 
+/**
+ * - Tugas: Membungkus sebuah Promise dengan batas waktu (timeout) agar permintaan tidak menggantung selamanya.
+ * - Mengurus: Timer timeout dan status penyelesaian Promise lokasi.
+ * - Berkaitan dengan: `getCurrentCoordinates` dan `getVerifiedAttendanceLocation`.
+ */
 const withTimeout = <T>(promise: Promise<T>, timeoutMs: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -105,6 +124,11 @@ const withTimeout = <T>(promise: Promise<T>, timeoutMs: number): Promise<T> =>
       });
   });
 
+/**
+ * - Tugas: Mengambil koordinat GPS perangkat saat ini dengan akurasi tinggi.
+ * - Mengurus: Izin lokasi, permintaan posisi ke `expo-location`, dan penanganan error/timeout.
+ * - Berkaitan dengan: `permissionService.requestLocationPermission`, `withTimeout`, `permissionService.getLocationErrorMessage`, dan `locationService`.
+ */
 export const getCurrentCoordinates = async (
   timeoutMs = DEFAULT_LOCATION_TIMEOUT_MS
 ): Promise<Coordinates> => {
@@ -134,6 +158,11 @@ export const getCurrentCoordinates = async (
   }
 };
 
+/**
+ * - Tugas: Memantau perubahan lokasi pengguna secara berkala dan mengembalikan fungsi untuk menghentikan pemantauan.
+ * - Mengurus: Subscription lokasi `expo-location` serta callback pembaruan koordinat dan error.
+ * - Berkaitan dengan: `permissionService.requestLocationPermission`, `permissionService.getLocationErrorMessage`, dan `locationService` (fitur peta/tracking).
+ */
 export const watchUserLocation = async (
   onChange: (coordinates: Coordinates) => void,
   onError?: (message: string) => void
@@ -172,6 +201,11 @@ export const watchUserLocation = async (
   }
 };
 
+/**
+ * - Tugas: Mengambil koordinat perangkat yang terverifikasi untuk kebutuhan presensi (cek izin, GPS aktif, anti-mock GPS, usia lokasi, akurasi, dan validitas koordinat).
+ * - Mengurus: Status izin, layanan GPS perangkat, data posisi `expo-location`, serta kode error terstruktur (`VerifiedLocationResult`).
+ * - Berkaitan dengan: `permissionService.requestLocationPermission`, `isValidCoordinatePair`, `withTimeout`, dan alur presensi mahasiswa.
+ */
 export const getVerifiedAttendanceLocation = async (
   timeoutMs = DEFAULT_LOCATION_TIMEOUT_MS
 ): Promise<VerifiedLocationResult> => {

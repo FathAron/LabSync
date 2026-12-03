@@ -68,6 +68,11 @@ type WebViewComponent = React.ComponentType<
   WebViewProps & { ref?: React.Ref<WebViewType> }
 >;
 
+/**
+ * Memuat komponen `WebView` dari `react-native-webview` secara dinamis khusus untuk platform native (non-web).
+ * - **Mengurus**: Pengecekan platform dan impor modul native secara aman dengan fallback `null`.
+ * - **Berkaitan dengan**: Komponen `LaboratoryMapsView` saat merender peta di Android/iOS vs Web.
+ */
 const loadWebViewComponent = (): WebViewComponent | null => {
   if (Platform.OS === 'web') {
     return null;
@@ -96,6 +101,11 @@ const DEFAULT_COORDS = {
   longitude: 110.4404,
 };
 
+/**
+ * Komponen utama tampilan peta interaktif laboratorium, daftar ruang lab, pencarian/filter, dan detail aktivitas sesi.
+ * - **Mengurus**: State peta, lokasi GPS pengguna, daftar sesi real-time dari Firestore, filter/pencarian, dan komunikasi bridge WebView/iframe.
+ * - **Berkaitan dengan**: `useApp`, `useLaboratories`, `locationService`, `permissionService`, `mapFilterUtils`, dan `buildOsmMapHtml`.
+ */
 const LaboratoryMapsView = ({ active = true }: Props) => {
   const { currentUser, reportError } = useApp();
   const { laboratories, loading: labsLoading } = useLaboratories();
@@ -338,6 +348,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
   // BRIDGE COMMANDS (WEBVIEW + WEB IFRAME)
   // ==========================================
 
+  /**
+   * Mengirimkan state terbaru (marker lab, lab terpilih, lokasi pengguna, dan flag fitBounds) ke peta Leaflet di WebView/iframe.
+   * - **Mengurus**: Sinkronisasi state React dengan konteks HTML peta melalui `postMessage` atau `injectJavaScript`.
+   * - **Berkaitan dengan**: `buildOsmMapHtml` (`window.updateMapState`) dan `lastFittedSignatureRef`.
+   */
   const dispatchMapState = useCallback(
     (forceFitBounds: boolean) => {
       if (!mapReady) return;
@@ -378,6 +393,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     dispatchMapState(false);
   }, [dispatchMapState]);
 
+  /**
+   * Memfokuskan tampilan kamera peta ke titik koordinat tertentu dengan tingkat zoom standar.
+   * - **Mengurus**: Pengiriman perintah fokus koordinat ke `iframe` web atau `WebView` native.
+   * - **Berkaitan dengan**: `buildOsmMapHtml` (`window.focusMapPoint`), `handleSelectLab`, dan `handleFocusUser`.
+   */
   const focusPoint = useCallback(
     (latitude: number, longitude: number) => {
       if (!mapReady) return;
@@ -400,6 +420,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     [mapReady]
   );
 
+  /**
+   * Menyesuaikan viewport peta agar seluruh pin laboratorium yang sedang tampil masuk ke dalam layar.
+   * - **Mengurus**: Pengiriman perintah `FIT_ALL_LABS` ke `iframe` web atau `WebView` native.
+   * - **Berkaitan dengan**: `buildOsmMapHtml` (`window.fitAllLabs`) dan `handleResetFilters`.
+   */
   const handleFitAllLabs = useCallback(() => {
     if (!mapReady) return;
 
@@ -416,6 +441,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     );
   }, [mapReady]);
 
+  /**
+   * Menggulirkan halaman ke posisi kartu laboratorium tertentu pada daftar di bawah peta.
+   * - **Mengurus**: Referensi scroll `pageScrollRef` serta offset posisi kartu di `cardOffsetsRef`.
+   * - **Berkaitan dengan**: `processBridgeMessage` saat pengguna mengetuk pin lab pada peta.
+   */
   const scrollToLabCard = useCallback((labId: string) => {
     const relativeY = cardOffsetsRef.current[labId];
     if (typeof relativeY === 'number' && pageScrollRef.current) {
@@ -426,6 +456,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     }
   }, []);
 
+  /**
+   * Memilih laboratorium dari daftar atau panel detail dan secara opsional memfokuskan peta ke titiknya.
+   * - **Mengurus**: State `selectedLabId` dan pemanggilan `focusPoint` jika koordinat lab valid.
+   * - **Berkaitan dengan**: `hasValidLabCoordinates`, `positionedMarkers`, dan `focusPoint`.
+   */
   const handleSelectLab = (lab: Laboratory, focusMap: boolean = true) => {
     setSelectedLabId(lab.id);
     if (focusMap && hasValidLabCoordinates(lab)) {
@@ -437,6 +472,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     }
   };
 
+  /**
+   * Mengatur ulang kata kunci pencarian dan mode filter ke kondisi awal lalu menyesuaikan ulang batas peta.
+   * - **Mengurus**: State `searchQuery`, `filterMode`, `lastFittedSignatureRef`, dan pemanggilan `handleFitAllLabs`.
+   * - **Berkaitan dengan**: Tombol reset filter di bilah filter dan empty state daftar laboratorium.
+   */
   const handleResetFilters = () => {
     setSearchQuery('');
     setFilterMode('all');
@@ -446,6 +486,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     }, 80);
   };
 
+  /**
+   * Memfokuskan peta ke posisi GPS pengguna saat ini, atau memicu ulang pengambilan lokasi jika belum tersedia.
+   * - **Mengurus**: State `userCoords`, `retryToken`, dan pemanggilan `focusPoint`.
+   * - **Berkaitan dengan**: Tombol FAB lokasi saya di sudut kanan bawah peta.
+   */
   const handleFocusUser = () => {
     if (!userCoords) {
       setRetryToken((prev) => prev + 1);
@@ -454,6 +499,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     focusPoint(userCoords.latitude, userCoords.longitude);
   };
 
+  /**
+   * Menggulirkan tampilan langsung ke bagian panel detail laboratorium yang sedang dipilih.
+   * - **Mengurus**: Referensi `pageScrollRef` dan posisi Y bagian detail pada `detailSectionOffsetRef`.
+   * - **Berkaitan dengan**: Tombol pintasan detail lab pada baris legenda peta.
+   */
   const handleJumpToDetail = () => {
     if (pageScrollRef.current && detailSectionOffsetRef.current > 0) {
       pageScrollRef.current.scrollTo({
@@ -463,6 +513,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     }
   };
 
+  /**
+   * Memproses pesan JSON yang dikirim dari peta Leaflet (seperti `MAP_READY` dan `SELECT_LAB`).
+   * - **Mengurus**: Parsing event bridge serta pembaruan state `mapReady` dan `selectedLabId`.
+   * - **Berkaitan dengan**: `handleWebViewMessage`, listener `message` iframe web, dan `scrollToLabCard`.
+   */
   const processBridgeMessage = useCallback(
     (rawData: unknown) => {
       try {
@@ -486,6 +541,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     [scrollToLabCard]
   );
 
+  /**
+   * Menangani event pesan masuk dari `WebView` native dan meneruskannya ke pemroses bridge.
+   * - **Mengurus**: Ekstraksi `event.nativeEvent.data` dari komponen `NativeWebView`.
+   * - **Berkaitan dengan**: `processBridgeMessage` dan komponen `NativeWebView`.
+   */
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
     processBridgeMessage(event.nativeEvent.data);
   };
@@ -536,6 +596,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
     );
   }
 
+  /**
+   * Merender satu baris informasi sesi praktikum (sedang berlangsung atau berikutnya) pada panel detail lab.
+   * - **Mengurus**: Tampilan UI kartu aktivitas sesi lengkap dengan badge status, mata kuliah, kelas, dan jadwal.
+   * - **Berkaitan dengan**: `STATUS_META`, `formatDateID`, `formatTimeRange` dari `studentUtils`, dan `formatDisplayClass`.
+   */
   const renderSessionRow = (
     title: string,
     session: Session | null,
@@ -599,6 +664,11 @@ const LaboratoryMapsView = ({ active = true }: Props) => {
       : []),
   ];
 
+  /**
+   * Mengembalikan label dan palet warna badge status aktivitas laboratorium berdasarkan tag statusnya.
+   * - **Mengurus**: Pemetaan `statusTag` (`ongoing`, `upcoming`, `idle`) ke warna dan teks UI.
+   * - **Berkaitan dengan**: Daftar kartu laboratorium pada `LaboratoryMapsView` dan token warna `theme`.
+   */
   const getStatusPillInfo = (statusTag: 'ongoing' | 'upcoming' | 'idle') => {
     if (statusTag === 'ongoing') {
       return {

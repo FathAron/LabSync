@@ -15,6 +15,13 @@ import { formatDisplayClass } from '../../../utils/classUtils';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
+/**
+ * Menampilkan satu baris detail informasi sesi praktikum dengan ikon.
+ *
+ * - **Tugas**: Merender ikon dan teks detail sesi (tanggal, waktu, ruangan, atau nama asisten).
+ * - **Mengurus**: Tampilan UI baris detail pada kartu sesi.
+ * - **Berkaitan dengan**: Komponen `SessionCard` dan ikon `Ionicons`.
+ */
 const DetailRow = ({ icon, text }: { icon: IconName; text: string }) => (
   <View style={styles.detailRow}>
     <Ionicons
@@ -35,6 +42,13 @@ interface Props {
   onPressManualCode?: (session: SessionInfo) => void;
 }
 
+/**
+ * Kartu informasi sesi praktikum yang menampilkan status, detail jadwal, serta aksi presensi mahasiswa.
+ *
+ * - **Tugas**: Merender detail sesi, status kehadiran bila sudah hadir, atau tombol scan QR / kode 6 digit jika presensi tersedia.
+ * - **Mengurus**: Evaluasi status `canAttend`, `waitingAttendanceOpen`, format tanggal/waktu, dan interaksi tombol presensi.
+ * - **Berkaitan dengan**: `DetailRow`, `studentUtils` (`STATUS_META`, `canStudentAttendSession`, `formatDateID`, `formatTimeRange`, `formatTimeWIB`), dan `formatDisplayClass`.
+ */
 const SessionCard = ({
   session,
   attendance,

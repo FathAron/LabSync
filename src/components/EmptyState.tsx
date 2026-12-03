@@ -12,6 +12,12 @@ interface EmptyStateProps {
   action?: React.ReactNode;
 }
 
+/**
+ * Komponen tampilan keadaan kosong (empty state) saat daftar atau data belum tersedia.
+ * - **Tugas**: Merender ikon dalam wadah, teks judul, pesan penjelasan opsional, dan tombol/elemen aksi opsional secara terpusat.
+ * - **Mengurus**: Tata letak dan tampilan UI informasi kekosongan data (`icon`, `title`, `message`, `action`).
+ * - **Berkaitan dengan**: Token tema pada `../styles/theme` (`colors`, `radius`, `spacing`), `@expo/vector-icons` (`Ionicons`), serta daftar riwayat, jadwal, dan data lainnya.
+ */
 const EmptyState = ({
   icon = 'file-tray-outline',
   title,

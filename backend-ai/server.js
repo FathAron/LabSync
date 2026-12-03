@@ -41,6 +41,12 @@ app.use(express.json({ limit: '10kb' }));
 // 3. HEALTH CHECK
 // ==========================================
 
+/**
+ * Handler endpoint GET /health untuk mengecek kesiapan layanan AI.
+ * - Tugas: Mengembalikan status kesiapan service LabSync AI dalam format JSON.
+ * - Mengurus: Respons HTTP health check tanpa akses database.
+ * - Berkaitan dengan: Server Express LabSync AI (`backend-ai/server.js`) dan pemantauan layanan.
+ */
 app.get('/health', (req, res) => {
   res.status(200).json({
     ok: true,
@@ -53,6 +59,12 @@ app.get('/health', (req, res) => {
 // 4. AI CLASSIFICATION
 // ==========================================
 
+/**
+ * Handler endpoint POST /predict untuk mengklasifikasikan teks alasan izin praktikum.
+ * - Tugas: Memvalidasi input teks alasan, memanggil model Gemini AI dengan skema JSON ketat, lalu mengembalikan kategori beserta nilai confidence.
+ * - Mengurus: Validasi payload HTTP, pemanggilan GoogleGenAI (`ai.models.generateContent`), dan respons JSON hasil klasifikasi.
+ * - Berkaitan dengan: Fitur pengajuan izin praktikan di frontend dan `@google/genai`.
+ */
 app.post('/predict', async (req, res) => {
   try {
     const reason =
@@ -184,6 +196,12 @@ app.post('/predict', async (req, res) => {
 // 5. SERVER
 // ==========================================
 
+/**
+ * Callback startup server Express setelah port berhasil dibuka.
+ * - Tugas: Mencatat informasi port, nama model Gemini, dan daftar endpoint ke konsol.
+ * - Mengurus: Output log inisialisasi server HTTP.
+ * - Berkaitan dengan: Konfigurasi `PORT`, `MODEL`, serta endpoint `/health` dan `/predict`.
+ */
 app.listen(PORT, '0.0.0.0', () => {
   console.log('================================');
   console.log('LabSync AI Backend');

@@ -8,6 +8,12 @@ import { CONTENT_MAX_WIDTH, colors, radius, spacing, theme } from '../styles/the
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
+/**
+ * Menentukan konfigurasi warna dan ikon toast berdasarkan tingkat pesan (`ToastTone`).
+ * - **Tugas**: Memetakan tipe toast (`success`, `error`, `danger`, `warning`, `info`) menjadi objek warna latar, border, teks, dan nama ikon.
+ * - **Mengurus**: Pemetaan token warna tema dan nama ikon `Ionicons` untuk komponen `FeedbackToast`.
+ * - **Berkaitan dengan**: Tipe `ToastTone` dari `../context/AppContext` dan token `colors` dari `../styles/theme`.
+ */
 const getToastMeta = (
   type: ToastTone
 ): { bg: string; border: string; fg: string; icon: IconName } => {
@@ -45,6 +51,12 @@ const getToastMeta = (
   }
 };
 
+/**
+ * Komponen banner notifikasi mengambang (toast) global untuk umpan balik aksi pengguna.
+ * - **Tugas**: Menampilkan pesan toast aktif di bagian bawah layar lengkap dengan ikon status, tombol tutup, dan tautan opsional ke riwayat presensi mahasiswa.
+ * - **Mengurus**: State toast global (`feedbackToast`, `hideToast`, `currentRole`) dari konteks aplikasi, offset safe-area bawah, dan navigasi ke riwayat.
+ * - **Berkaitan dengan**: `useApp` dari `../context/AppContext`, `useRouter` (`expo-router`), `useSafeAreaInsets`, `getToastMeta`, dan rute `/student/history`.
+ */
 export const FeedbackToast = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -56,6 +68,12 @@ export const FeedbackToast = () => {
   const bottomOffset =
     (currentRole === 'student' ? 68 : spacing.lg) + Math.max(insets.bottom, 0);
 
+  /**
+   * Menutup toast dan mengarahkan mahasiswa ke halaman riwayat presensi.
+   * - **Tugas**: Menyembunyikan notifikasi toast lalu menavigasi ke rute `/student/history` jika peran pengguna adalah `student`.
+   * - **Mengurus**: Penutupan state toast (`hideToast`) dan perpindahan rute melalui `router.push`.
+   * - **Berkaitan dengan**: `FeedbackToast`, `useApp` (`currentRole`, `hideToast`), dan `expo-router` (`/student/history`).
+   */
   const handleViewHistory = () => {
     hideToast();
     if (currentRole === 'student') {

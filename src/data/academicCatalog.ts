@@ -256,7 +256,10 @@ export interface CourseHierarchy {
 }
 
 /**
- * Mendapatkan struktur hierarki akademik Mata Kuliah -> Kelas Utama -> Kelompok
+ * Mendapatkan struktur hierarki akademik Mata Kuliah -> Kelas Utama -> Kelompok.
+ * - Tugas: Mencari mata kuliah pada `OFFICIAL_COURSES` lalu mengelompokkan kode kelompok (mis. `A1`, `A2`) ke dalam kelas utama (`Kelas A`, dst.).
+ * - Mengurus: Transformasi data statis `OFFICIAL_COURSES` menjadi struktur `CourseHierarchy`.
+ * - Berkaitan dengan: Katalog `OFFICIAL_COURSES` serta modal/fitur pengelolaan kelas dan jadwal praktikum.
  */
 export const getAcademicHierarchyForCourse = (courseName: string): CourseHierarchy => {
   const found = OFFICIAL_COURSES.find(

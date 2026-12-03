@@ -49,6 +49,12 @@ import { isClassMatching } from '../utils/classUtils';
 // ERROR HELPER
 // ==========================================
 
+/**
+ * Mengambil pesan error yang aman dari objek error bertipe `unknown`.
+ * - Tugas: Mengembalikan `error.message` jika `error` adalah instance `Error` yang memiliki pesan, atau mengembalikan `fallback`.
+ * - Mengurus: Normalisasi pesan error untuk pelaporan listener Firestore.
+ * - Berkaitan dengan: Fungsi `handleListenerError` di dalam hook `usePracticum`.
+ */
 const getMessage = (
   error: unknown,
   fallback: string
@@ -61,6 +67,12 @@ const getMessage = (
 // MAIN HOOK
 // ==========================================
 
+/**
+ * Custom hook utama untuk menyinkronkan dan mengelola seluruh data praktikum dari Firestore.
+ * - Tugas: Menyediakan data kelas, praktikan, sesi, dan presensi secara real-time beserta aksi CRUD sesi/kelas dan pencatatan presensi.
+ * - Mengurus: State `classes`, `students`, `sessions`, `attendanceList`, `studentsLoaded`, `dataLoading`, dan 4 listener `onSnapshot` Firestore.
+ * - Berkaitan dengan: `AppContext` (`useApp`), `practicumService`, `firebaseConfig`, `classUtils`, dan `AssistantView`.
+ */
 export const usePracticum = (): UsePracticumResult => {
   const {
     currentUser,
@@ -129,6 +141,12 @@ export const usePracticum = (): UsePracticumResult => {
     const unsubscribers: (() => void)[] = [];
     const completed = new Set<string>();
 
+    /**
+     * Menandai satu sumber listener Firestore telah selesai dimuat pertama kali.
+     * - Tugas: Mencatat `source` ke `completed` dan mematikan `dataLoading` serta `syncError` setelah seluruh sumber siap.
+     * - Mengurus: State `dataLoading` dan `syncError` di `AppContext`.
+     * - Berkaitan dengan: `subscribe` dan `handleListenerError` di `usePracticum`.
+     */
     // Menandai listener yang sudah berhasil dimuat
     const markSourceReady = (source: string) => {
       if (completed.has(source)) return;
@@ -145,6 +163,12 @@ export const usePracticum = (): UsePracticumResult => {
       }
     };
 
+    /**
+     * Menangani error yang terjadi pada listener real-time Firestore.
+     * - Tugas: Menonaktifkan loading, melaporkan pesan error kontekstual via `reportError`, dan menandai sumber tetap selesai agar UI tidak macet.
+     * - Mengurus: State `dataLoading` serta pelaporan error sinkronisasi Firestore.
+     * - Berkaitan dengan: `reportError`, `getMessage`, `markSourceReady`, dan `subscribe`.
+     */
     // Menangani kegagalan listener
     const handleListenerError = (
       sourceLabel: string,
@@ -165,6 +189,12 @@ export const usePracticum = (): UsePracticumResult => {
       markSourceReady(source);
     };
 
+    /**
+     * Memasang listener `onSnapshot` Firestore secara generik dan mendaftarkan fungsi pembersihannya.
+     * - Tugas: Berlangganan query Firestore, mentransformasi snapshot lewat `onData`, mengisi state lewat `setter`, dan menangani error.
+     * - Mengurus: Siklus hidup listener `onSnapshot` dan array `unsubscribers`.
+     * - Berkaitan dengan: `markSourceReady`, `handleListenerError`, dan koleksi Firestore (`classes`, `sessions`, `users`, `attendance`).
+     */
     // Helper untuk memasang listener Firestore
     const subscribe = <T,>(
       source: string,
@@ -228,6 +258,12 @@ export const usePracticum = (): UsePracticumResult => {
               )
             )
             .sort((a, b) => {
+              /**
+               * Mengambil timestamp numerik untuk pengurutan daftar sesi praktikum.
+               * - Tugas: Mengekstrak milidetik dari `lastActivityAt`, `createdAt`, atau `date` secara berurutan dengan fallback `0`.
+               * - Mengurus: Urutan tampilan data `sessions` dari yang terbaru.
+               * - Berkaitan dengan: Callback transformasi `sessions` pada listener Firestore `usePracticum`.
+               */
               const getTime = (s: typeof a) => {
                 if (s.lastActivityAt) {
                   const t = new Date(s.lastActivityAt).getTime();
@@ -384,6 +420,12 @@ export const usePracticum = (): UsePracticumResult => {
   // ATTENDANCE HELPER
   // ==========================================
 
+  /**
+   * Memeriksa apakah praktikan tertentu sudah tercatat hadir pada suatu sesi.
+   * - Tugas: Mengecek apakah terdapat entri di `attendanceList` yang memiliki `sessionId` dan `studentId` yang cocok.
+   * - Mengurus: Pembacaan state `attendanceList`.
+   * - Berkaitan dengan: Fitur validasi presensi praktikan dan tampilan status kehadiran.
+   */
   const hasStudentAttended = useCallback(
     (sessionId: string, studentId: string): boolean =>
       attendanceList.some(
@@ -394,6 +436,12 @@ export const usePracticum = (): UsePracticumResult => {
     [attendanceList]
   );
 
+  /**
+   * Mengambil seluruh daftar catatan presensi untuk satu sesi praktikum.
+   * - Tugas: Menyaring `attendanceList` berdasarkan kecocokan `sessionId`.
+   * - Mengurus: Pembacaan state `attendanceList`.
+   * - Berkaitan dengan: `AssistantView` (rekap kehadiran sesi) dan `AttendanceSummaryModal`.
+   */
   const getAttendanceForSession = useCallback(
     (sessionId: string): AttendanceRecord[] =>
       attendanceList.filter(
@@ -406,6 +454,12 @@ export const usePracticum = (): UsePracticumResult => {
   // ACTION HELPER
   // ==========================================
 
+  /**
+   * Menjalankan aksi layanan praktikum dan melaporkan error jika operasi gagal.
+   * - Tugas: Mengeksekusi `Promise<ApiResponse<T>>` lalu memanggil `reportError('firestore', ...)` apabila `result.ok` bernilai `false`.
+   * - Mengurus: Penanganan error terpusat untuk aksi CRUD kelas, sesi, dan presensi.
+   * - Berkaitan dengan: `reportError` dari `AppContext` dan seluruh fungsi aksi di `usePracticum`.
+   */
   const runAction = useCallback(
     async <T,>(
       action: Promise<ApiResponse<T>>
@@ -425,6 +479,12 @@ export const usePracticum = (): UsePracticumResult => {
   // SESSION ACTIONS
   // ==========================================
 
+  /**
+   * Membuat sesi praktikum baru di Firestore.
+   * - Tugas: Meneruskan `input` sesi dan `currentUser` ke `createSessionService`.
+   * - Mengurus: Pembuatan dokumen sesi di koleksi `sessions` Firestore.
+   * - Berkaitan dengan: `practicumService` (`createSession`), `runAction`, dan `SessionFormModal`.
+   */
   const createSession = useCallback(
     (input: CreateSessionInput) =>
       runAction(
@@ -433,6 +493,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Memperbarui data sesi praktikum yang sudah ada di Firestore.
+   * - Tugas: Mengirim perubahan parsial (`patch`) untuk `sessionId` ke `updateSessionService`.
+   * - Mengurus: Pembaruan dokumen sesi di Firestore.
+   * - Berkaitan dengan: `practicumService` (`updateSession`), `runAction`, dan `SessionFormModal`.
+   */
   const updateSession = useCallback(
     (
       sessionId: string,
@@ -448,6 +514,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menghapus sesi praktikum dari Firestore.
+   * - Tugas: Memanggil `deleteSessionService` untuk menghapus dokumen sesi sesuai `sessionId`.
+   * - Mengurus: Penghapusan dokumen sesi di Firestore.
+   * - Berkaitan dengan: `practicumService` (`deleteSession`), `runAction`, dan `AssistantView`.
+   */
   const deleteSession = useCallback(
     (sessionId: string) =>
       runAction(
@@ -456,6 +528,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Membuka sesi praktikum agar statusnya aktif.
+   * - Tugas: Memanggil `openSessionService` untuk mengubah status sesi menjadi aktif di Firestore.
+   * - Mengurus: Pembaruan status sesi di Firestore.
+   * - Berkaitan dengan: `practicumService` (`openSession`), `runAction`, dan `AssistantView`.
+   */
   const openSession = useCallback(
     (sessionId: string) =>
       runAction(
@@ -464,6 +542,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menutup sesi praktikum yang sedang berlangsung.
+   * - Tugas: Memanggil `closeSessionService` untuk mengubah status sesi menjadi tertutup di Firestore.
+   * - Mengurus: Pembaruan status sesi di Firestore.
+   * - Berkaitan dengan: `practicumService` (`closeSession`), `runAction`, dan `AssistantView`.
+   */
   const closeSession = useCallback(
     (sessionId: string) =>
       runAction(
@@ -476,6 +560,12 @@ export const usePracticum = (): UsePracticumResult => {
   // CLASS ACTIONS
   // ==========================================
 
+  /**
+   * Membuat kelas praktikum baru di Firestore.
+   * - Tugas: Meneruskan `input` pembuatan kelas bersama `currentUser` ke `createClassService`.
+   * - Mengurus: Pembuatan dokumen kelas di koleksi `classes` Firestore.
+   * - Berkaitan dengan: `practicumService` (`createClass`), `runAction`, dan `ClassManagementModal`.
+   */
   const createClass = useCallback(
     (input: CreateClassInput) =>
       runAction(
@@ -484,6 +574,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Memperbarui data kelas praktikum yang sudah ada di Firestore.
+   * - Tugas: Mengirim perubahan parsial (`patch`) kelas berdasarkan `classId` ke `updateClassService`.
+   * - Mengurus: Pembaruan dokumen kelas di Firestore.
+   * - Berkaitan dengan: `practicumService` (`updateClass`), `runAction`, dan `ClassManagementModal`.
+   */
   const updateClass = useCallback(
     (
       classId: string,
@@ -499,6 +595,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menghapus kelas praktikum dari Firestore.
+   * - Tugas: Memanggil `deleteClassService` untuk menghapus dokumen kelas sesuai `classId`.
+   * - Mengurus: Penghapusan dokumen kelas di Firestore.
+   * - Berkaitan dengan: `practicumService` (`deleteClass`), `runAction`, dan `ClassManagementModal`.
+   */
   const deleteClass = useCallback(
     (classId: string) =>
       runAction(
@@ -507,6 +609,12 @@ export const usePracticum = (): UsePracticumResult => {
     [currentUser, runAction]
   );
 
+  /**
+   * Menetapkan atau memindahkan kelas seorang praktikan.
+   * - Tugas: Memanggil `assignStudentToClassService` untuk memperbarui `className` pada profil praktikan di Firestore.
+   * - Mengurus: Pembaruan data kelas praktikan pada koleksi `users` Firestore.
+   * - Berkaitan dengan: `practicumService` (`assignStudentToClass`), `runAction`, dan `ClassManagementModal`.
+   */
   const assignStudentToClass = useCallback(
     (studentId: string, className: string) =>
       runAction(
@@ -523,6 +631,12 @@ export const usePracticum = (): UsePracticumResult => {
   // STUDENT ATTENDANCE ACTION
   // ==========================================
 
+  /**
+   * Mencatat presensi praktikan untuk sesi praktikum tertentu.
+   * - Tugas: Meneruskan `sessionId`, catatan, `currentUser`, dan koordinat lokasi ke `recordAttendanceService`.
+   * - Mengurus: Pembuatan dokumen presensi di koleksi `attendance` Firestore dan validasi lokasi.
+   * - Berkaitan dengan: `practicumService` (`recordAttendance`), `locationService`, `runAction`, dan layar presensi praktikan.
+   */
   const recordAttendance = useCallback(
     (
       sessionId: string,

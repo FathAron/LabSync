@@ -29,6 +29,11 @@ import { db, isFirebaseConfigured } from './firebaseConfig';
 // RESPONSE & ERROR HELPER
 // ==========================================
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` berhasil dengan pesan dan payload data opsional.
+ * - Mengurus: Format respons sukses standar pada seluruh operasi manajemen laboratorium.
+ * - Berkaitan dengan: Seluruh fungsi CRUD dan penugasan di `laboratoryService`.
+ */
 const makeSuccess = <T>(
   message: string,
   data?: T
@@ -39,6 +44,11 @@ const makeSuccess = <T>(
   data,
 });
 
+/**
+ * - Tugas: Membentuk objek `ApiResponse` gagal dengan pesan dan kode error terstandar.
+ * - Mengurus: Format respons error pada seluruh operasi manajemen laboratorium.
+ * - Berkaitan dengan: `mapError` dan seluruh fungsi CRUD/penugasan di `laboratoryService`.
+ */
 const makeError = <T = never>(
   message: string,
   errorCode: ApiErrorCode
@@ -52,6 +62,11 @@ const makeError = <T = never>(
 class LaboratoryError extends Error {
   errorCode: ApiErrorCode;
 
+  /**
+   * - Tugas: Menginisialisasi instance `LaboratoryError` dengan pesan dan kode error API.
+   * - Mengurus: Penyimpanan `errorCode` (`ApiErrorCode`) untuk kebutuhan penanganan error internal.
+   * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, dan `mapError`.
+   */
   constructor(message: string, errorCode: ApiErrorCode) {
     super(message);
     this.name = 'LaboratoryError';
@@ -59,6 +74,11 @@ class LaboratoryError extends Error {
   }
 }
 
+/**
+ * - Tugas: Memetakan error `LaboratoryError` maupun error Firestore menjadi `ApiResponse<never>` yang terstruktur.
+ * - Mengurus: Translasi kode error Firestore (`unauthenticated`, `permission-denied`, `unavailable`, `not-found`) ke pesan Bahasa Indonesia.
+ * - Berkaitan dengan: `LaboratoryError`, `makeError`, dan seluruh blok `catch` di `laboratoryService`.
+ */
 const mapError = (
   error: unknown,
   fallback: string
@@ -115,6 +135,11 @@ const mapError = (
   return makeError(fallback, 'INTERNAL_ERROR');
 };
 
+/**
+ * - Tugas: Memastikan konfigurasi Firebase telah aktif sebelum operasi Firestore dijalankan.
+ * - Mengurus: Pengecekan flag `isFirebaseConfigured` dan pelemparan `LaboratoryError` jika belum siap.
+ * - Berkaitan dengan: `firebaseConfig` (`isFirebaseConfigured`), `LaboratoryError`, dan seluruh fungsi async `laboratoryService`.
+ */
 const requireFirebase = (): void => {
   if (!isFirebaseConfigured) {
     throw new LaboratoryError(
@@ -124,6 +149,11 @@ const requireFirebase = (): void => {
   }
 };
 
+/**
+ * - Tugas: Memverifikasi bahwa pengguna saat ini sudah login dan memiliki sub-peran asisten `'aslab'`.
+ * - Mengurus: Validasi otorisasi peran pada operasi pembuatan, pengubahan, penghapusan, dan penugasan laboratorium.
+ * - Berkaitan dengan: `LaboratoryError`, tipe `UserProfile`, dan seluruh fungsi mutasi di `laboratoryService`.
+ */
 const requireAssistant = (
   user: UserProfile | null
 ): UserProfile => {
@@ -151,14 +181,29 @@ const requireAssistant = (
 // NORMALIZATION & VALIDATION
 // ==========================================
 
+/**
+ * - Tugas: Mengonversi nilai bertipe `unknown` menjadi string dengan nilai default jika bukan string.
+ * - Mengurus: Sanitasi field teks dari dokumen Firestore laboratorium.
+ * - Berkaitan dengan: `normalizeLaboratory`, `createLaboratory`, dan `updateLaboratory`.
+ */
 const asString = (value: unknown, fallback = ''): string =>
   typeof value === 'string' ? value : fallback;
 
+/**
+ * - Tugas: Mengonversi nilai bertipe `unknown` menjadi angka finite dengan nilai default jika tidak valid.
+ * - Mengurus: Sanitasi field koordinat dan radius geofence laboratorium dari Firestore.
+ * - Berkaitan dengan: `normalizeLaboratory`.
+ */
 const asNumber = (value: unknown, fallback = 0): number =>
   typeof value === 'number' && Number.isFinite(value)
     ? value
     : fallback;
 
+/**
+ * - Tugas: Menormalkan dokumen mentah laboratorium dari Firestore menjadi objek `Laboratory` yang lengkap dan aman.
+ * - Mengurus: Sanitasi nama, kode/nama mata kuliah, lokasi geofence, `gracePeriodMinutes`, `fineAmount`, serta daftar `assistantIds` dan `studentIds`.
+ * - Berkaitan dengan: `asString`, `asNumber`, `subscribeLaboratories`, dan seluruh fungsi mutasi laboratorium.
+ */
 export const normalizeLaboratory = (
   raw: Record<string, unknown>,
   id: string
@@ -219,6 +264,11 @@ export const normalizeLaboratory = (
 export const MIN_LAB_RADIUS_METERS = 10;
 export const MAX_LAB_RADIUS_METERS = 5000;
 
+/**
+ * - Tugas: Memvalidasi data input laboratorium (nama, latitude, longitude, dan radius geofence).
+ * - Mengurus: Pemeriksaan batas nilai koordinat geografis dan rentang `MIN_LAB_RADIUS_METERS`–`MAX_LAB_RADIUS_METERS`.
+ * - Berkaitan dengan: `createLaboratory`, `updateLaboratory`, serta form tambah/edit laboratorium.
+ */
 export const validateLaboratoryInput = (
   input: CreateLaboratoryInput
 ): string | null => {
@@ -255,14 +305,29 @@ export const validateLaboratoryInput = (
   return null;
 };
 
+/**
+ * - Tugas: Menghasilkan timestamp waktu saat ini dalam format string ISO 8601.
+ * - Mengurus: Penanda waktu `createdAt` dan `updatedAt` pada dokumen Firestore.
+ * - Berkaitan dengan: Seluruh fungsi penulisan dan pembaruan di `laboratoryService`.
+ */
 const nowIso = (): string => new Date().toISOString();
 
+/**
+ * - Tugas: Memeriksa hak kepemilikan atau kelayakan pengelolaan laboratorium oleh asisten (saat ini mengizinkan semua Aslab terotorisasi).
+ * - Mengurus: Guard kepemilikan/legacy pada operasi ubah, hapus, dan penugasan anggota laboratorium.
+ * - Berkaitan dengan: `updateLaboratory`, `deleteLaboratory`, serta fungsi assign/remove/move anggota lab.
+ */
 const isLabOwnerOrLegacy = (_lab: Laboratory, _assistantUid: string): boolean => true;
 
 // ==========================================
 // REAL-TIME LISTENER
 // ==========================================
 
+/**
+ * - Tugas: Membuka listener real-time Firestore untuk memantau seluruh data laboratorium beserta urutannya.
+ * - Mengurus: Langganan koleksi `laboratories`, normalisasi dokumen, pengurutan terbaru/alfabetis, dan callback error.
+ * - Berkaitan dengan: `firebaseConfig` (`db`), `normalizeLaboratory`, dan screen/hook daftar laboratorium.
+ */
 export const subscribeLaboratories = (
   onData: (laboratories: Laboratory[]) => void,
   onError: (message: string) => void
@@ -304,6 +369,11 @@ export const subscribeLaboratories = (
   );
 };
 
+/**
+ * - Tugas: Membuka listener real-time Firestore untuk memantau daftar pengguna asisten dengan peran Asprak.
+ * - Mengurus: Query koleksi `users` (`role == 'assistant'`), pemfilteran non-Aslab, dan callback data/error.
+ * - Berkaitan dengan: `firebaseConfig` (`db`), tipe `UserProfile`, dan fitur penugasan Asprak ke laboratorium.
+ */
 export const subscribeAsprakUsers = (
   onData: (users: UserProfile[]) => void,
   onError: (message: string) => void
@@ -349,6 +419,11 @@ export const subscribeAsprakUsers = (
 // LABORATORY CRUD
 // ==========================================
 
+/**
+ * - Tugas: Membuat dokumen laboratorium baru di Firestore setelah memvalidasi input dan duplikasi nama per mata kuliah.
+ * - Mengurus: Otorisasi Aslab, validasi field/koordinat/denda, pengecekan duplikat, dan penyimpanan ke koleksi `laboratories`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `validateLaboratoryInput`, `normalizeLaboratory`, dan fitur tambah lab.
+ */
 export const createLaboratory = async (
   input: CreateLaboratoryInput,
   currentUser: UserProfile | null
@@ -463,6 +538,11 @@ export const createLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Memperbarui data laboratorium yang sudah ada di Firestore termasuk opsi menghapus nominal denda (`null`).
+ * - Mengurus: Otorisasi Aslab, penggabungan patch dengan data lama, validasi duplikasi, dan `updateDoc` pada `laboratories/{id}`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `validateLaboratoryInput`, `normalizeLaboratory`, dan fitur edit lab.
+ */
 export const updateLaboratory = async (
   laboratoryId: string,
   patch: Partial<CreateLaboratoryInput>,
@@ -633,6 +713,11 @@ export const updateLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Menghapus dokumen laboratorium dari Firestore jika sudah tidak memiliki anggota maupun sesi praktikum terkait.
+ * - Mengurus: Otorisasi Aslab, pengecekan `studentIds`/`assistantIds`, pengecekan koleksi `sessions`, dan `deleteDoc`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur hapus laboratorium.
+ */
 export const deleteLaboratory = async (
   laboratoryId: string,
   currentUser: UserProfile | null
@@ -700,6 +785,11 @@ export const deleteLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Menempatkan seorang praktikan ke dalam suatu laboratorium sekaligus memperbarui daftar lab pada profil praktikan.
+ * - Mengurus: Validasi akun praktikan, pengecekan duplikasi pada mata kuliah yang sama, dan `writeBatch` ke `laboratories` dan `users`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur kelola praktikan lab.
+ */
 export const assignStudentToLaboratory = async (
   laboratoryId: string,
   studentUid: string,
@@ -823,6 +913,11 @@ export const assignStudentToLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Mengeluarkan seorang praktikan dari laboratorium dan menghapus ID laboratorium dari profil praktikan tersebut.
+ * - Mengurus: Validasi keberadaan lab/praktikan, pengecekan keanggotaan, dan `writeBatch` `arrayRemove` pada `laboratories` dan `users`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur kelola praktikan lab.
+ */
 export const removeStudentFromLaboratory = async (
   laboratoryId: string,
   studentUid: string,
@@ -912,6 +1007,11 @@ export const removeStudentFromLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Memindahkan praktikan dari satu laboratorium ke laboratorium tujuan lain dalam mata kuliah yang sama.
+ * - Mengurus: Validasi kecocokan `courseCode`, status keanggotaan asal/tujuan, serta pembaruan atomik `studentIds` dan `assignedLabIds`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur pindah laboratorium praktikan.
+ */
 export const moveStudentBetweenLaboratories = async (
   sourceLaboratoryId: string,
   destinationLaboratoryId: string,
@@ -1063,6 +1163,11 @@ export const moveStudentBetweenLaboratories = async (
   }
 };
 
+/**
+ * - Tugas: Menugaskan seorang Asprak ke laboratorium dan menyinkronkan `assignedLabIds` pada profil Asprak tersebut.
+ * - Mengurus: Validasi peran Asprak, pengecekan status penugasan ganda, dan `writeBatch` `arrayUnion` ke `laboratories` dan `users`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur penugasan Asprak.
+ */
 export const assignAssistantToLaboratory = async (
   laboratoryId: string,
   assistantUid: string,
@@ -1190,6 +1295,11 @@ export const assignAssistantToLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Menghapus penugasan seorang Asprak dari suatu laboratorium beserta referensi lab di profilnya.
+ * - Mengurus: Validasi peran Asprak, pengecekan keterkaitan saat ini, dan `writeBatch` `arrayRemove` pada `laboratories` dan `users`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur kelola Asprak lab.
+ */
 export const removeAssistantFromLaboratory = async (
   laboratoryId: string,
   assistantUid: string,
@@ -1298,6 +1408,11 @@ export const removeAssistantFromLaboratory = async (
   }
 };
 
+/**
+ * - Tugas: Memindahkan penugasan seorang Asprak dari laboratorium asal ke laboratorium tujuan.
+ * - Mengurus: Validasi lab asal/tujuan dan peran Asprak, serta pembaruan `assistantIds` dan `assignedLabIds` melalui `writeBatch`.
+ * - Berkaitan dengan: `requireFirebase`, `requireAssistant`, `normalizeLaboratory`, dan fitur pindah Asprak antar lab.
+ */
 export const moveAssistantBetweenLaboratories = async (
   sourceLaboratoryId: string,
   destinationLaboratoryId: string,

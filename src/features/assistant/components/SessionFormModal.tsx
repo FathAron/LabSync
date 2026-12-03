@@ -93,6 +93,12 @@ interface SessionFormContentProps {
   onSubmit: (input: CreateSessionInput) => Promise<ApiResponse<unknown>>;
 }
 
+/**
+ * Konten formulir wizard 6 langkah untuk membuat atau mengubah sesi praktikum.
+ * - Tugas: Mengelola navigasi antar-langkah, pemilihan mata praktikum, kelas, lab fisik, jadwal WIB, materi modul, dan deteksi bentrok jadwal.
+ * - Mengurus: State seluruh field sesi, `currentStep`, `saving`, `error`, dan hasil pengecekan `checkScheduleConflicts`.
+ * - Berkaitan dengan: `SessionFormModal`, `academicCatalog`, `dateUtils`, `classUtils`, dan `conflictUtils`.
+ */
 const SessionFormContent = ({
   session,
   classes,
@@ -154,6 +160,12 @@ const SessionFormContent = ({
   const [error, setError] = useState('');
 
   // Date change handler to auto-derive day
+  /**
+   * Memperbarui tanggal sesi dan otomatis menurunkan nama hari (Senin-Minggu).
+   * - Tugas: Menyimpan nilai `date` baru dan menyinkronkan state `day` via `deriveWeekdayName`.
+   * - Mengurus: State `date` dan `day` pada formulir jadwal.
+   * - Berkaitan dengan: `deriveWeekdayName`.
+   */
   const handleDateChange = (val: string) => {
     setDate(val);
     const derived = deriveWeekdayName(val);
@@ -162,6 +174,12 @@ const SessionFormContent = ({
     }
   };
 
+  /**
+   * Mengisi tanggal sesi secara cepat berdasarkan selisih hari dari tanggal Jakarta saat ini.
+   * - Tugas: Menghitung tanggal target (+0, +1, atau +7 hari) dalam format `YYYY-MM-DD` dan meneruskannya ke `handleDateChange`.
+   * - Mengurus: State `date` dan `day` melalui tombol pintas jadwal.
+   * - Berkaitan dengan: `parseJakartaDate` dan `handleDateChange`.
+   */
   const handleShortcutDate = (offsetDays: number) => {
     const parts = parseJakartaDate(new Date());
     const base = parts ? new Date(parts.year, parts.monthIndex, parts.day) : new Date();
@@ -277,6 +295,12 @@ const SessionFormContent = ({
   ]);
 
   // Step navigation validations
+  /**
+   * Memvalidasi kelengkapan dan aturan bisnis pada langkah wizard tertentu.
+   * - Tugas: Mengecek input sesuai `stepNumber` (1-5), termasuk validasi format tanggal/jam dan aturan waktu realtime WIB.
+   * - Mengurus: Pesan error validasi per langkah sebelum lanjut atau simpan.
+   * - Berkaitan dengan: `validateSessionScheduleRealtime`, `handleNextStep`, dan `handleSubmit`.
+   */
   const validateStep = (stepNumber: number): string | null => {
     switch (stepNumber) {
       case 1:
@@ -329,6 +353,12 @@ const SessionFormContent = ({
     }
   };
 
+  /**
+   * Memvalidasi langkah aktif lalu memajukan wizard ke langkah berikutnya.
+   * - Tugas: Menjalankan `validateStep(currentStep)` dan menaikkan `currentStep` jika valid.
+   * - Mengurus: State `currentStep` dan `error`.
+   * - Berkaitan dengan: `validateStep`.
+   */
   const handleNextStep = () => {
     const err = validateStep(currentStep);
     if (err) {
@@ -339,11 +369,23 @@ const SessionFormContent = ({
     setCurrentStep((prev) => Math.min(prev + 1, 6));
   };
 
+  /**
+   * Mengembalikan wizard ke langkah sebelumnya dan menghapus pesan error aktif.
+   * - Tugas: Menurunkan `currentStep` minimal sampai langkah 1.
+   * - Mengurus: State `currentStep` dan `error`.
+   * - Berkaitan dengan: `SessionFormContent`.
+   */
   const handlePrevStep = () => {
     setError('');
     setCurrentStep((prev) => Math.max(prev - 1, 1));
   };
 
+  /**
+   * Menambahkan kelas utama kustom ke daftar pilihan kelas pada Langkah 2.
+   * - Tugas: Menormalkan input kelas kustom, menambahkannya ke `customMainClasses`, dan langsung memilihnya.
+   * - Mengurus: State `customMainClasses`, `mainClass`, dan `customMainClassInput`.
+   * - Berkaitan dengan: `normalizeMainClass`.
+   */
   const handleAddCustomClass = () => {
     const trimmed = customMainClassInput.trim();
     if (!trimmed) return;
@@ -355,11 +397,23 @@ const SessionFormContent = ({
     setCustomMainClassInput('');
   };
 
+  /**
+   * Memilih laboratorium fisik dan mengisi nama ruangan secara otomatis.
+   * - Tugas: Menetapkan `laboratoryId` dan `room` sesuai data `Laboratory` yang dipilih.
+   * - Mengurus: State `laboratoryId` dan `room` pada Langkah 3.
+   * - Berkaitan dengan: `Laboratory`.
+   */
   const handleSelectLab = (lab: Laboratory) => {
     setLaboratoryId(lab.id);
     setRoom(lab.name);
   };
 
+  /**
+   * Memvalidasi seluruh langkah 1-6 lalu mengirimkan payload sesi praktikum ke `onSubmit`.
+   * - Tugas: Menyusun `CreateSessionInput` kanonik, memanggil `onSubmit`, dan menutup modal jika berhasil.
+   * - Mengurus: State `saving`, `error`, dan `currentStep` jika ditemukan error validasi.
+   * - Berkaitan dengan: `validateStep`, `onSubmit`, dan `onClose`.
+   */
   const handleSubmit = async () => {
     if (saving) return;
     setError('');
@@ -1154,6 +1208,12 @@ const SessionFormContent = ({
   );
 };
 
+/**
+ * Modal wizard untuk membuat atau mengubah jadwal sesi praktikum.
+ * - Tugas: Merender `AppModal` yang membungkus `SessionFormContent` saat modal aktif.
+ * - Mengurus: Visibilitas modal, judul dinamis tambah/ubah, dan penerusan props ke `SessionFormContent`.
+ * - Berkaitan dengan: `AppModal`, `SessionFormContent`, dan dashboard Aslab/Asprak.
+ */
 const SessionFormModal = ({
   visible,
   session,

@@ -21,6 +21,12 @@ interface QrManualCodeInputProps {
 const DIGIT_COUNT = 6;
 type InputHandle = React.ComponentRef<typeof TextInput>;
 
+/**
+ * Komponen input OTP 6 digit untuk memasukkan kode presensi manual dari asisten.
+ * - Tugas: Menyediakan 6 kotak input angka dengan dukungan auto-focus, tempel multi-digit, navigasi backspace, dan tombol hapus.
+ * - Mengurus: Referensi `TextInput` tiap digit, normalisasi angka, status error visual, dan propagasi nilai ke parent.
+ * - Berkaitan dengan: Layar input kode manual presensi mahasiswa dan `AppContext`/service verifikasi kode.
+ */
 export const QrManualCodeInput: React.FC<QrManualCodeInputProps> = ({
   value,
   onChange,
@@ -40,6 +46,12 @@ export const QrManualCodeInput: React.FC<QrManualCodeInputProps> = ({
     return () => clearTimeout(timer);
   }, [autoFocus]);
 
+  /**
+   * Memperbarui nilai digit pada indeks tertentu serta menangani tempel/autofill multi-digit.
+   * - Tugas: Membersihkan input non-angka, mengisi kotak digit, dan memindahkan fokus ke kotak berikutnya.
+   * - Mengurus: Array digit kode, pemanggilan callback `onChange`, dan fokus `inputRefs`.
+   * - Berkaitan dengan: Event `onChangeText` pada setiap `TextInput` di `QrManualCodeInput`.
+   */
   const setDigitAt = (index: number, rawInput: string) => {
     const clean = rawInput.replace(/\D/g, '');
     if (!clean) {
@@ -67,6 +79,12 @@ export const QrManualCodeInput: React.FC<QrManualCodeInputProps> = ({
     }
   };
 
+  /**
+   * Menangani tombol Backspace ketika kotak digit saat ini kosong.
+   * - Tugas: Menghapus digit pada kotak sebelumnya dan mengembalikan fokus ke kotak tersebut.
+   * - Mengurus: State nilai digit melalui `onChange` dan fokus `inputRefs`.
+   * - Berkaitan dengan: Event `onKeyPress` pada `TextInput` di `QrManualCodeInput`.
+   */
   const handleKeyPress = (
     index: number,
     e: TextInputKeyPressEvent
@@ -79,6 +97,12 @@ export const QrManualCodeInput: React.FC<QrManualCodeInputProps> = ({
     }
   };
 
+  /**
+   * Mengosongkan seluruh 6 digit kode presensi dan mengembalikan fokus ke kotak pertama.
+   * - Tugas: Mereset nilai input manual menjadi string kosong dan memfokuskan indeks 0.
+   * - Mengurus: Callback `onChange` dan `inputRefs.current[0]`.
+   * - Berkaitan dengan: Tombol "Hapus" pada `QrManualCodeInput`.
+   */
   const handleClear = () => {
     onChange('');
     inputRefs.current[0]?.focus();

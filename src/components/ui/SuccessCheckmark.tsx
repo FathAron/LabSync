@@ -9,6 +9,12 @@ interface SuccessCheckmarkProps {
   tone?: 'success' | 'warning';
 }
 
+/**
+ * Komponen ikon centang beranimasi untuk menandakan keberhasilan atau peringatan aksi.
+ * - **Tugas**: Merender lingkaran centang dengan animasi spring dan fade-in, menggunakan SVG jika tersedia atau fallback `Ionicons`.
+ * - **Mengurus**: Nilai animasi `scale` dan `opacity`, pengecekan `AccessibilityInfo.isReduceMotionEnabled()`, pemilihan warna `tone` (`success`/`warning`), serta pemuatan modul SVG aman.
+ * - **Berkaitan dengan**: `loadSafeSvgModule` dari `../../utils/safeExpoModules`, token tema `../../styles/theme`, `@expo/vector-icons`, dan dialog/layar konfirmasi presensi.
+ */
 export const SuccessCheckmark: React.FC<SuccessCheckmarkProps> = ({
   size = 76,
   tone = 'success',

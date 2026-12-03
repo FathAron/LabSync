@@ -88,6 +88,12 @@ type FieldProps = {
   multiline?: boolean;
 };
 
+/**
+ * Komponen input field standar untuk formulir data laboratorium.
+ * - Tugas: Menampilkan label dan `TextInput` dengan dukungan keyboard numerik maupun multiline.
+ * - Mengurus: Nilai input dan callback `onChangeText` pada form laboratorium.
+ * - Berkaitan dengan: `LaboratoryManagementModal`.
+ */
 const Field = ({
   label,
   value,
@@ -110,6 +116,12 @@ const Field = ({
   </View>
 );
 
+/**
+ * Modal pengelolaan lokasi laboratorium, geofencing, Asprak bertugas, dan praktikan lab.
+ * - Tugas: Menyediakan CRUD laboratorium, pengambilan koordinat GPS, pratinjau peta geofence, serta assign/remove/pindah Asprak & mahasiswa.
+ * - Mengurus: State form lab, picker Asprak/mahasiswa, state pemindahan antar-lab, `busy`, `locating`, `error`, dan `success`.
+ * - Berkaitan dengan: `AppModal`, `LabGeofenceMapPreview`, `locationService`, `permissionService`, dan service laboratorium.
+ */
 const LaboratoryManagementModal = ({
   visible,
   laboratories,
@@ -166,6 +178,12 @@ const LaboratoryManagementModal = ({
     [laboratories, selectedLabId]
   );
 
+  /**
+   * Mengatur ulang seluruh state formulir laboratorium ke nilai default.
+   * - Tugas: Mengosongkan input field, menutup mode edit, dan membersihkan pesan error/sukses.
+   * - Mengurus: State input form dan status UI `LaboratoryManagementModal`.
+   * - Berkaitan dengan: `handleClose`.
+   */
   const resetFormState = () => {
     setSelectedLabId(null);
     setEditing(false);
@@ -184,12 +202,24 @@ const LaboratoryManagementModal = ({
     setCanOpenSettings(false);
   };
 
+  /**
+   * Menutup modal pengelolaan laboratorium jika tidak ada proses simpan atau GPS yang berjalan.
+   * - Tugas: Mereset state form lalu memanggil `onClose`.
+   * - Mengurus: Siklus tutup modal dan penjagaan state `busy` / `locating`.
+   * - Berkaitan dengan: `resetFormState` dan `AppModal`.
+   */
   const handleClose = () => {
     if (busy || locating) return;
     resetFormState();
     onClose();
   };
 
+  /**
+   * Membuka form dalam mode penambahan laboratorium baru.
+   * - Tugas: Mengisi nilai default radius/grace period, mengosongkan field lain, dan mengaktifkan `editing`.
+   * - Mengurus: State form laboratorium dan `selectedLabId`.
+   * - Berkaitan dengan: `LaboratoryManagementModal`.
+   */
   const startCreate = () => {
     setSelectedLabId(null);
     setName('');
@@ -208,6 +238,12 @@ const LaboratoryManagementModal = ({
     setEditing(true);
   };
 
+  /**
+   * Membuka form dalam mode ubah untuk laboratorium yang dipilih.
+   * - Tugas: Memuat seluruh properti `Laboratory` ke dalam state input form dan mengaktifkan `editing`.
+   * - Mengurus: State form laboratorium dan `selectedLabId`.
+   * - Berkaitan dengan: `LaboratoryManagementModal`.
+   */
   const startEdit = (lab: Laboratory) => {
     setSelectedLabId(lab.id);
     setName(lab.name);
@@ -228,6 +264,12 @@ const LaboratoryManagementModal = ({
     setEditing(true);
   };
 
+  /**
+   * Mengambil koordinat GPS perangkat saat ini untuk mengisi field latitude dan longitude.
+   * - Tugas: Memanggil `getCurrentCoordinates()` dan menangani pengecekan izin lokasi jika gagal.
+   * - Mengurus: State `latitude`, `longitude`, `locating`, `error`, dan `canOpenSettings`.
+   * - Berkaitan dengan: `locationService` dan `permissionService`.
+   */
   const handleUseCurrentLocation = async () => {
     if (locating || busy) return;
 
@@ -252,6 +294,12 @@ const LaboratoryManagementModal = ({
     }
   };
 
+  /**
+   * Memvalidasi seluruh input laboratorium lalu menyimpan data baru atau pembaruan ke database.
+   * - Tugas: Mengecek kelengkapan field, validitas koordinat/radius/grace period/denda, lalu memanggil `onCreateLaboratory` atau `onUpdateLaboratory`.
+   * - Mengurus: State `busy`, `editing`, `error`, `success`, dan `selectedLabId`.
+   * - Berkaitan dengan: `onCreateLaboratory` dan `onUpdateLaboratory`.
+   */
   const handleSave = async () => {
     if (busy) return;
 
@@ -372,6 +420,12 @@ const LaboratoryManagementModal = ({
     }
   };
 
+  /**
+   * Meminta konfirmasi pengguna lalu menghapus laboratorium yang dipilih.
+   * - Tugas: Menampilkan dialog konfirmasi (web/native) sebelum menjalankan `onDeleteLaboratory`.
+   * - Mengurus: State `busy`, `selectedLabId`, `editing`, dan `error`.
+   * - Berkaitan dengan: `onDeleteLaboratory`.
+   */
   const handleDelete = (lab: Laboratory) => {
     const message =
       `Laboratorium ${lab.name} akan dihapus dari daftar. ` +

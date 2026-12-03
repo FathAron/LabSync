@@ -3,6 +3,12 @@ import { Link, Stack } from 'expo-router';
 import { useApp } from '../src/context/AppContext';
 import { colors, radius, spacing } from '../src/styles/theme';
 
+/**
+ * Komponen layar fallback ketika pengguna membuka rute yang tidak tersedia di aplikasi.
+ * - Tugas: Menampilkan pesan halaman tidak ditemukan beserta tombol tautan kembali sesuai status login dan peran pengguna.
+ * - Mengurus: Penentuan rute tujuan (`targetHref`) dan label tombol (`targetLabel`) berdasarkan `currentUser` dan `currentRole`.
+ * - Berkaitan dengan: `useApp` (`AppContext`) dan `expo-router` (`Link`, `Stack`).
+ */
 const NotFoundScreen = () => {
   const { currentUser, currentRole } = useApp();
   const targetHref = !currentUser

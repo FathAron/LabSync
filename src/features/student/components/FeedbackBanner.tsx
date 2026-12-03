@@ -16,12 +16,26 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * Menentukan kombinasi warna latar, warna teks, dan ikon berdasarkan tipe feedback.
+ *
+ * - **Tugas**: Memetakan `FeedbackType` (`'success'`, `'error'`, atau lainnya) ke konfigurasi visual banner.
+ * - **Mengurus**: Token warna `colors` dan nama ikon `Ionicons`.
+ * - **Berkaitan dengan**: Komponen `FeedbackBanner` dan tipe `FeedbackType` di `../types`.
+ */
 const tone = (type: FeedbackType): { bg: string; fg: string; icon: IconName } => {
   if (type === 'success') return { bg: colors.successSoft, fg: colors.successDark, icon: 'checkmark-circle' };
   if (type === 'error') return { bg: colors.dangerSoft, fg: colors.dangerDark, icon: 'alert-circle-outline' };
   return { bg: colors.primarySoft, fg: colors.primaryDark, icon: 'information-circle-outline' };
 };
 
+/**
+ * Banner notifikasi lokal ringan untuk menampilkan pesan umpan balik kepada praktikan.
+ *
+ * - **Tugas**: Merender ikon, teks pesan, tautan aksi opsional, dan tombol tutup banner.
+ * - **Mengurus**: Tampilan UI feedback dengan `accessibilityLiveRegion="polite"` dan trigger `onAction`/`onClose`.
+ * - **Berkaitan dengan**: Helper `tone`, `studentTokens`, serta screen/hook praktikan yang menampilkan notifikasi.
+ */
 const FeedbackBanner = ({ type, message, actionLabel, onAction, onClose }: Props) => {
   const t = tone(type);
   return (

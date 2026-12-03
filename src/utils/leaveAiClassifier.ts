@@ -37,6 +37,9 @@ const DOMAIN_RULES: {
 
 /**
  * Mengklasifikasikan alasan izin praktikan ke kategori terstruktur berbasis domain Bahasa Indonesia.
+ * - Tugas: Mencocokkan teks alasan izin terhadap pola kata kunci `DOMAIN_RULES` dan mengembalikan kategori, skor keyakinan, serta kata kunci yang cocok.
+ * - Mengurus: Data teks alasan izin (`reasonText`) dan hasil klasifikasi `DomainLeaveCategoryMatch`.
+ * - Berkaitan dengan: `DOMAIN_RULES` serta fitur pengajuan dan tinjauan izin praktikum.
  */
 export const classifyLeaveDomainReason = (
   reasonText: string
